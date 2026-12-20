@@ -1,10 +1,10 @@
 // ==UserScript==
 // @name         [银河奶牛]分赃出警
 // @namespace    http://tampermonkey.net/
-// @version      2.0.0
+// @version      2.1.0
 // @updateURL    https://raw.githubusercontent.com/z8bc/mwi-plugins/main/skill-ring.meta.js
 // @downloadURL  https://raw.githubusercontent.com/z8bc/mwi-plugins/main/skill-ring.user.js
-// @description  分赃（掉落/期望日入）+出警（食物剩余/消耗），tab 钉交战旁官方样式，无悬浮按钮，全中文，税率4%。iPhone 17 Pro 适配。
+// @description  分赃（掉落/期望日入）+出警（食物剩余/消耗）+升级（战斗技能升级时间），tab 钉交战旁官方样式（交战→分赃→出警→升级），无悬浮按钮，全中文，税率4%。iPhone 17 Pro 适配。
 // @author       Truth_Light（原作者）/ Muse（拆分适配）
 // @license      CC-BY-NC-SA-4.0
 // @match        https://www.milkywayidle.com/*
@@ -25,13 +25,19 @@
 /*
  * 基于 [银河奶牛]食用工具 v0.514（作者 Truth_Light，Greasy Fork 499963），
  * 授权 CC BY-NC-SA 4.0。本文件为非商业个人使用拆分版，同样以 CC BY-NC-SA 4.0 分享。
- * 只保留「分赃 / 出警」两个功能及其必需依赖（市场价、特殊物品估价、战斗地图/怪物掉落表、
+ * 只保留「分赃 / 出警 / 升级」三个功能及其必需依赖（市场价、特殊物品估价、战斗地图/怪物掉落表、
  * 食物消耗统计、中文名对照）；开箱记录、离线统计、公会、强化、地牢、设置页等其余功能已移除。
- * 分赃/出警的统计与弹窗代码为原版原文，未改计算逻辑；改动仅限：
- * 1) 入口固定在战斗页标签栏「交战」标签正后方（交战 → 分赃 → 出警），无悬浮窗；
- *    游戏重绘标签栏冲掉按钮时定时检查自动补上并校正位置；
+ * 分赃/出警/升级的统计、弹窗与 tab 插入代码与 GM 原版一致（findCombatTabAnchor /
+ * pinFloatingWindow / stylePinnedButtons 官方同款 tab 克隆样式），未改计算逻辑；改动仅限：
+ * 1) 入口为官方同款 tab 钉在战斗页「交战」正后方（交战 → 分赃 → 出警 → 升级），
+ *    无 GM 按钮、无可见悬浮窗（容器 display:contents，找不到交战 tab 时隐藏）；
+ *    游戏重绘标签栏冲掉按钮时定时检查自动补上并校正位置与顺序；
  * 2) Safari/Addons 兼容层：内嵌 lz-string、GM 接口垫片；
- * 3) 消息处理只保留战斗相关分支（new_battle / init_character_data / 战斗 action）。
+ * 3) 消息处理只保留战斗相关分支（new_battle / init_character_data / skills_updated /
+ *    战斗 action）；skills_updated（官方正式名，载荷 endCharacterSkills）喂给升级逻辑
+ *    做绝对经验增量合并，经验速率沿用分赃本场经验÷战斗时长，
+ *    xp_table 用 init_Client_Data.levelExperienceTable；
+ * 4) 全中文（isCN 固定 true）、税率 4%（enableMarketTaxCalculation 固定 true）。
  */
 
 
@@ -57,6 +63,7 @@
                 if (typeof message !== "string") return;
                 if (message.indexOf('"new_battle"') <= -1 &&
                     message.indexOf('"init_character_data"') <= -1 &&
+                    message.indexOf('"skills_updated"') <= -1 &&
                     message.indexOf('"action_completed"') <= -1) return;
                 var h = 5381;
                 for (var i = 0; i < message.length; i++) h = ((h << 5) + h + message.charCodeAt(i)) | 0;
@@ -100,6 +107,7 @@
                         if (typeof message === "string" &&
                             (message.indexOf('"new_battle"') > -1 ||
                              message.indexOf('"init_character_data"') > -1 ||
+                             message.indexOf('"skills_updated"') > -1 ||
                              message.indexOf('"action_completed"') > -1)) {
                             window.postMessage({ __edibleBridge: 1, message: message }, window.location.origin);
                         }
@@ -270,6 +278,14 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
     let item_icon_url
 
     let processCombatConsumablesRunCount = 0;
+    // 「升级」功能状态：每位玩家的技能总经验基准 + 本场已获经验基线
+    let skillStateByPlayer = {};
+    try {
+        const savedSkills = JSON.parse(localStorage.getItem('Edible_Tools_skillBase') || '{}');
+        if (savedSkills && typeof savedSkills === 'object') skillStateByPlayer = savedSkills;
+    } catch (e) {}
+    let floatingTabsContainer = null;
+    let floatingStatusEl = null;
 
     let marketData = JSON.parse(localStorage.getItem('Edible_Tools_marketAPI_json'));
 
@@ -1544,24 +1560,126 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
         });
     }
 
+    /* ===== 全中文名称兜底（v2.20.0）=====
+       游戏语言为英文时官方数据表里全是英文名：物品走 e2c，
+       技能/怪物/生活技能走下面映射表，未知名字按词拼译，
+       再不行给中文占位，绝不把英文名显示给用户。 */
+    var GM_ABILITY_CN = { poke:'戳击', scratch:'抓挠', smack:'拍击', quick_shot:'快速射击',
+        minor_heal:'小治疗', fireball:'火球术', water_strike:'水流冲击', entangle:'缠绕',
+        impale:'穿刺', flame_arrow:'火焰箭', heal:'治疗术', ice_spear:'冰矛', cleave:'顺劈斩',
+        aqua_arrow:'水箭', flame_blast:'火焰爆裂', sweep:'横扫', fracturing_impact:'碎裂冲击',
+        shield_bash:'盾击', life_drain:'生命汲取', crippling_slash:'致残斩', taunt:'嘲讽',
+        toughness:'坚韧', precision:'精准', pestilent_shot:'瘟疫射击', mana_spring:'法力泉涌',
+        elusiveness:'灵巧闪避', vampirism:'吸血', spike_shell:'尖刺外壳', maim:'重创',
+        silencing_shot:'沉默射击', steady_shot:'稳固射击', smoke_burst:'烟雾爆发',
+        stunning_blow:'眩晕打击', quick_aid:'急救', rejuvenate:'回春术', firestorm:'火焰风暴',
+        puncture:'穿透射击', penetrating_shot:'贯穿射击', penetrating_strike:'贯穿打击',
+        berserk:'狂暴', rain_of_arrows:'箭雨', elemental_affinity:'元素亲和',
+        toxic_pollen:'剧毒花粉', provoke:'挑衅', frenzy:'狂乱', frost_surge:'冰霜涌动',
+        natures_veil:'自然帷幕', revive:'复活', invincible:'无敌', insanity:'疯狂',
+        critical_aura:'暴击光环', speed_aura:'速度光环', fierce_aura:'猛烈光环',
+        mystic_aura:'神秘光环', blizzard:'暴风雪', maelstrom:'大漩涡', chain_lightning:'连锁闪电',
+        warcry:'战吼', fury:'怒火', aimed_shot:'瞄准射击', multi_shot:'多重射击' };
+    var GM_MONSTER_CN = { fly:'苍蝇', jerry:'杰瑞', skunk:'臭鼬', porcupine:'豪猪', slime:'史莱姆',
+        frog:'青蛙', snake:'蛇', swamp_bug:'沼泽虫', crocodile:'鳄鱼', shoebill:'鲸头鹳',
+        snail:'蜗牛', crab:'螃蟹', seahorse:'海马', dolphin:'海豚', turtle:'海龟', betta:'斗鱼',
+        mushroom:'蘑菇', fairy:'丛林精灵', jungle_sprite:'丛林精灵', centaur:'半人马',
+        centaur_archer:'半人马弓手', treant:'树人', moon_butterfly:'月神之蝶', luna_empress:'月神女皇',
+        goblin_spear:'刺刺', goblin_dagger:'砍砍', goblin_mace:'锤锤', goblin_archer:'射射',
+        goblin_mage:'法法', goblin_chief:'哥布林酋长', stabby_goblin:'刺刺', slashy_goblin:'砍砍',
+        smashy_goblin:'锤锤', shooty_goblin:'射射', casty_goblin:'法法',
+        eye_single:'独眼怪', eye_double:'双眼怪', eye_multi:'复眼怪', cyclops:'独眼巨人', beholder:'眼魔',
+        wizard_novice:'新手巫师', wizard_frost:'冰霜巫师', wizard_fire:'火焰巫师',
+        wizard_arcane:'秘法巫师', wizard_archmage:'大巫师', chronofrost_sorcerer:'时霜术士',
+        gummy_bear:'软糖熊', panda:'熊猫', black_bear:'黑熊', brown_bear:'棕熊',
+        polar_bear:'北极熊', red_panda:'小熊猫', golem_magnet:'磁力魔像',
+        golem_stalactite:'钟乳石魔像', golem_granite:'花岗岩魔像', golem_crystal:'水晶魔像',
+        zombie:'僵尸', vampire:'吸血鬼', werewolf:'狼人', reaper:'死神', abyss_imp:'深渊小鬼',
+        imp:'小鬼', soul_hunter:'灵魂猎手', hell_warlock:'地狱术士', infernal_warlock:'地狱术士',
+        demonic_overlord:'恶魔君主', demon_lord:'恶魔领主', butterfly_cat:'蝴蝶猫',
+        jackalope:'鹿角兔', camel_dodo:'骆驼渡渡鸟', manticore:'蝎尾狮', griffin:'狮鹫',
+        pirate_parrot:'海盗鹦鹉', hammerhead:'双髻鲨', pirate_archer:'海盗弓箭手',
+        skeleton_captain:'骷髅船长', cat_captain:'猫船长', octopus:'章鱼', kraken:'海妖',
+        squire:'侍从', knight:'骑士', bishop:'主教', rook:'城堡车', queen:'王后', king:'国王',
+        circus_rabbit:'马戏兔', circus_bear:'马戏熊', acrobat:'杂技演员', juggler:'抛球小丑',
+        magician:'魔术师', clown:'小丑', cow:'奶牛', purple:'小紫牛' };
+    var GM_SKILL_CN = { milking:'挤奶', foraging:'采摘', woodcutting:'伐木', cheesesmithing:'奶酪锻造',
+        crafting:'制作', tailoring:'缝纫', cooking:'烹饪', brewing:'酿造', alchemy:'炼金',
+        enhancing:'强化', stamina:'耐力', intelligence:'智力', attack:'攻击', melee:'近战',
+        defense:'防御', magic:'魔法', ranged:'远程', combat:'战斗', total:'总等级' };
+    var GM_WORD_CN = { azure:'蔚蓝', verdant:'翠绿', crimson:'绛红', celestial:'天界', holy:'神圣',
+        arcane:'秘法', sinister:'阴森', chimerical:'奇幻', enchanted:'附魔', pirate:'海盗',
+        labyrinth:'迷宫', task:'任务', basic:'基础', advanced:'高级', expert:'专家',
+        super:'超级', ultra:'究极', small:'小', medium:'中', large:'大', wooden:'木', iron:'铁',
+        steel:'钢', golden:'金', silver:'银', crystal:'水晶', granite:'花岗岩', magnet:'磁力',
+        stalactite:'钟乳石', goblin:'哥布林', wizard:'巫师', bear:'熊', cat:'猫', rabbit:'兔',
+        skeleton:'骷髅', captain:'船长', archer:'弓箭手', mage:'法师', chief:'酋长', king:'国王',
+        queen:'王后', knight:'骑士', demon:'恶魔', soul:'灵魂', hunter:'猎手', hell:'地狱',
+        abyss:'深渊', moon:'月', butterfly:'蝴蝶', circus:'马戏', swamp:'沼泽', eye:'眼',
+        frost:'冰霜', fire:'火焰', flame:'火焰', ice:'冰', water:'水', nature:'自然',
+        toxic:'剧毒', life:'生命', mana:'法力', speed:'速度', critical:'暴击', fierce:'猛烈',
+        mystic:'神秘', aura:'光环', arrow:'箭', arrows:'箭', shot:'射击', strike:'打击',
+        slash:'斩击', blast:'爆裂', heal:'治疗', drain:'汲取', veil:'帷幕', pollen:'花粉',
+        spring:'泉涌', shell:'外壳', spike:'尖刺', smoke:'烟雾', burst:'爆发', rain:'雨',
+        storm:'风暴', surge:'涌动', of:'', the:'', and:'', s:'' };
+    function gmCnWords(en) {
+        var words = String(en).replace(/['’]/g, ' ').split(/[\s_]+/).filter(Boolean);
+        if (!words.length) return null;
+        var out = '';
+        for (var i = 0; i < words.length; i++) {
+            var w = GM_WORD_CN[words[i].toLowerCase()];
+            if (w === undefined) return null;
+            out += w;
+        }
+        return out || null;
+    }
+    function gmCnName(en, fallback) {
+        // 英文名 -> 中文；已是中文原样返回；查不到给中文占位（fallback），绝不返回英文
+        if (!en) return fallback || '未知';
+        var name = String(en).trim();
+        if (/[一-鿿]/.test(name)) return name;
+        var slug = name.toLowerCase().replace(/^\/[a-z]+\//, '').replace(/[\s-]+/g, '_').replace(/['’]/g, '');
+        if (GM_ABILITY_CN[slug]) return GM_ABILITY_CN[slug];
+        if (GM_MONSTER_CN[slug]) return GM_MONSTER_CN[slug];
+        if (GM_SKILL_CN[slug]) return GM_SKILL_CN[slug];
+        try {
+            if (typeof e2c !== 'undefined') {
+                if (e2c[name]) return e2c[name];
+                var title = name.replace(/_/g, ' ').replace(/\b\w/g, function (c) { return c.toUpperCase(); });
+                if (e2c[title]) return e2c[title];
+                var star = name.replace(/\s*★\s*$/, '');
+                if (e2c[star]) return e2c[star] + ' ★';
+            }
+        } catch (e) {}
+        return gmCnWords(name) || fallback || '未知';
+    }
+    function gmCnKnown(en) {
+        // 只翻译认得的名字（怪物/技能/物品），玩家昵称等未知英文原样保留
+        if (!en || /[一-鿿]/.test(String(en))) return en;
+        var cn = gmCnName(en, null);
+        return cn && cn !== '未知' ? cn : en;
+    }
+
     hookWS();
-    initFixedButtons();
+    initFloatingWindow();
     // 主逻辑就绪：接管提前监听，并重放启动前缓存的消息
     // （只重放最后一条 init + 最后一条 new_battle，避免重复统计）
     window.__edibleHandleMessage = handleMessage;
     try {
         var queued = window.__edibleEarlyQueue || [];
         window.__edibleEarlyQueue = [];
-        var lastInit = null, lastBattle = null, lastAction = null;
+        var lastInit = null, lastBattle = null, lastAction = null, lastSkills = null;
         queued.forEach(function (m) {
             try {
                 var t = JSON.parse(m).type;
                 if (t === "init_character_data") lastInit = m;
                 else if (t === "new_battle") lastBattle = m;
                 else if (t === "action_completed") lastAction = m;
+                else if (t === "skills_updated") lastSkills = m;
             } catch (e) {}
         });
         if (lastInit) handleMessage(lastInit);
+        if (lastSkills) handleMessage(lastSkills);
         if (lastAction) handleMessage(lastAction);
         if (lastBattle) handleMessage(lastBattle);
     } catch (e) { console.error("重放缓存消息失败", e); }
@@ -1582,7 +1700,7 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
                 marketData = formatmwiToolsMarketData(JSON.parse(mwiMarketDataStr), item_hrid_to_name);
                 console.log('从 MWITools_marketAPI_json 获取并格式化的数据:', marketData);
             } else {
-                alert('无法获取 market 数据');
+                alert('无法获取市场数据');
             }
         }
     }
@@ -1677,6 +1795,8 @@ function hookWS() {
             if (obj && obj.type === "new_battle") {
                 if (window.__edibleMsgCounts) window.__edibleMsgCounts.battle++;
                 processCombatConsumables(obj);
+                try { gmLevelUpRefresh(); } catch (e) {}
+                updateFloatingStatus();
             } else if (obj && obj.type === "init_character_data") {
                 if (window.__edibleMsgCounts) window.__edibleMsgCounts.init++;
                 now_battle_map = undefined;
@@ -1687,6 +1807,11 @@ function hookWS() {
                 refreshItemIconUrl();
                 addBattlePlayerLootButton();
                 addBattlePlayerFoodButton();
+                addBattlePlayerLevelUpButton();
+                updateFloatingStatus();
+            } else if (obj && obj.type === "skills_updated") {
+                // 官方正式名 skills_updated，载荷 endCharacterSkills（绝对等级/总经验增量）
+                try { updateSkillBaseFromSkillsUpdated(currentPlayerName, extractSkillData(obj.endCharacterSkills || [])); } catch (e) {}
             } else if (obj && obj.type === "action_completed" && obj.endCharacterAction) {
                 const actionHrid = obj.endCharacterAction.actionHrid;
                 if (actionHrid.startsWith("/actions/combat/")) {
@@ -1710,6 +1835,8 @@ function processCharacterData(init_character_data) {
         currentPlayerID = character.id;
         currentPlayerName = character.name;
     }
+    // 「升级」：抓自己的技能等级/总经验作基准
+    try { setSkillBase(currentPlayerName, extractSkillData(init_character_data)); } catch (e) {}
 
     let formattedShopData = {};
     if (init_character_data?.characterActions[0]?.actionHrid?.startsWith("/actions/combat/")) {
@@ -2155,6 +2282,15 @@ function processCombatConsumables(obj) {
             const skillname = skillPath.replace('/skills/', '');
             battlePlayerData[playerName].skillexp[skillname] = player.totalSkillExperienceMap[skillPath];
         });
+
+        // 「升级」：玩家对象里若带绝对等级/总经验就更新基准；再记本场已获基线
+        try {
+            const absSkills = extractSkillData(player);
+            if (Object.keys(absSkills).length > 0 && !skillStateByPlayer[playerName]) {
+                setSkillBase(playerName, absSkills);
+            }
+            updateSkillGained(playerName, battlePlayerData[playerName].skillexp, obj.combatStartTime);
+        } catch (e) {}
     });
 
     if (processCombatConsumablesRunCount % 10 === 0) {
@@ -2274,8 +2410,8 @@ function processCombatConsumables(obj) {
                     const remainingHours = (itemData.数量 * unitTime) / 3600;
                     if (remainingHours < Edible_Tools_Set.foodWarningThreshold) {
                         const warningMessage = isCN
-                        ? `${playerName} 的 ${e2c[itemName] || itemName} 只剩 ${remainingHours.toFixed(1)}h了`
-                                : `${playerName}'s ${itemName} only has ${remainingHours.toFixed(1)}h left`;
+                        ? `${playerName} 的 ${gmCnName(itemName, '未知物品')} 只剩 ${remainingHours.toFixed(1)} 小时了`
+                                : `${playerName} 的 ${gmCnName(itemName, '未知物品')} 只剩 ${remainingHours.toFixed(1)} 小时了`;
                             showToast(warningMessage, 6000);
                         }
                     });
@@ -2288,6 +2424,169 @@ function processCombatConsumables(obj) {
     }
 
 
+    // 「升级」弹窗实时刷新：获得经验（new_battle/技能消息）后立刻重算重绘
+    var gmLevelUpPopupEl = null;
+    function gmLevelUpRefresh() {
+        try {
+            if (!gmLevelUpPopupEl || !gmLevelUpPopupEl.isConnected) { gmLevelUpPopupEl = null; return; }
+            var body = gmLevelUpPopupEl.querySelector('#gm-levelup-body');
+            if (!body) return;
+            var st = gmLevelUpPopupEl.scrollTop;
+            body.innerHTML = buildLevelUpHtml();
+            gmLevelUpPopupEl.scrollTop = st;
+        } catch (e) {}
+    }
+
+    /* ===== 战斗升级时间 =====
+       等级/总经验：从 init_character_data（或 new_battle 的玩家对象）里递归找
+       技能记录（skillHrid=/skills/xxx 带 level/experience，或以 /skills/xxx 为键的映射），
+       不写死字段路径，游戏改字段名也不容易全挂。
+       注意 new_battle 的 totalSkillExperienceMap 是「本场已获经验」不是总经验，必须排除。
+       当前总经验 ≈ 基准总经验 + (本场已获 - 抓到基准时本场已获基线)；
+       战斗重开（已获清零）时先把上一场增量折进基准，避免越算越少。 */
+    const COMBAT_SKILLS = ['stamina', 'intelligence', 'attack', 'melee', 'defense', 'magic', 'ranged'];
+    const COMBAT_SKILL_CN = { stamina: '耐力', intelligence: '智力', attack: '攻击', melee: '近战', defense: '防御', magic: '魔法', ranged: '远程' };
+
+    function extractSkillData(root) {
+        const found = {};
+        const seen = new Set();
+        const walk = (node, depth) => {
+            if (!node || typeof node !== 'object' || depth > 8 || seen.has(node)) return;
+            seen.add(node);
+            if (Array.isArray(node)) { node.forEach(n => walk(n, depth + 1)); return; }
+            const hrid = node.skillHrid || node.skill_hrid || node.hrid;
+            if (typeof hrid === 'string' && hrid.startsWith('/skills/')) {
+                const name = hrid.replace('/skills/', '');
+                const exp = (typeof node.experience === 'number') ? node.experience
+                    : (typeof node.exp === 'number' ? node.exp : null);
+                const lvl = (typeof node.level === 'number') ? node.level : null;
+                if (exp !== null || lvl !== null) {
+                    const prev = found[name] || {};
+                    found[name] = {
+                        experience: exp !== null ? exp : (prev.experience ?? null),
+                        level: lvl !== null ? lvl : (prev.level ?? null)
+                    };
+                }
+            }
+            for (const [k, v] of Object.entries(node)) {
+                if (k === 'totalSkillExperienceMap') continue; // 本场已获，不是总经验
+                if (k.startsWith('/skills/')) {
+                    const name = k.replace('/skills/', '');
+                    if (typeof v === 'number') {
+                        if (!found[name]) found[name] = { experience: v, level: null };
+                    } else if (v && typeof v === 'object') {
+                        const exp = (typeof v.experience === 'number') ? v.experience : null;
+                        const lvl = (typeof v.level === 'number') ? v.level : null;
+                        if ((exp !== null || lvl !== null) && !found[name]) {
+                            found[name] = { experience: exp, level: lvl };
+                        }
+                    }
+                }
+                walk(v, depth + 1);
+            }
+        };
+        walk(root, 0);
+        return found;
+    }
+
+    function saveSkillState() {
+        try { localStorage.setItem('Edible_Tools_skillBase', JSON.stringify(skillStateByPlayer)); } catch (e) {}
+    }
+
+    function setSkillBase(playerName, skills) {
+        if (!playerName || !skills || Object.keys(skills).length === 0) return;
+        const prev = skillStateByPlayer[playerName] || {};
+        skillStateByPlayer[playerName] = {
+            skills: skills,
+            at: Date.now(),
+            baseline: null,          // 下一条 new_battle 的本场已获作为基线
+            lastGained: prev.lastGained || {},
+            combatStart: prev.combatStart || null
+        };
+        saveSkillState();
+    }
+
+    function updateSkillGained(playerName, gainedMap, combatStartTime) {
+        const st = skillStateByPlayer[playerName];
+        if (!st || !gainedMap) return;
+        // 战斗重开：把上一场相对基线的增量折进基准总经验
+        if (st.combatStart && combatStartTime && st.combatStart !== combatStartTime && st.baseline) {
+            for (const skill of Object.keys(st.skills || {})) {
+                const inc = (st.lastGained[skill] || 0) - (st.baseline[skill] || 0);
+                if (inc > 0 && typeof st.skills[skill].experience === 'number') {
+                    st.skills[skill].experience += inc;
+                }
+            }
+            st.baseline = null;
+            st.at = Date.now();
+        }
+        if (combatStartTime) st.combatStart = combatStartTime;
+        if (!st.baseline) st.baseline = Object.assign({}, gainedMap);
+        st.lastGained = Object.assign({}, gainedMap);
+        saveSkillState();
+    }
+
+    // 由总经验反推等级（xp_table[L] = 升到 L 级所需总经验，与原版公会代码用法一致）
+    function levelFromExperience(exp) {
+        if (!Array.isArray(xp_table) || typeof exp !== 'number') return null;
+        let lvl = 1;
+        for (let L = 1; L < xp_table.length; L++) {
+            if (typeof xp_table[L] === 'number' && exp >= xp_table[L]) lvl = L;
+            else break;
+        }
+        return lvl;
+    }
+
+    // 返回某玩家某技能的升级信息；数据不够返回 null
+    function getLevelUpInfo(playerName, skill) {
+        const st = skillStateByPlayer[playerName];
+        const base = st && st.skills ? st.skills[skill] : null;
+        if (!base || typeof base.experience !== 'number') return null;
+        const gained = battlePlayerData[playerName]?.skillexp?.[skill] || 0;
+        const baseline = st.baseline ? (st.baseline[skill] || 0) : gained;
+        const currentExp = base.experience + Math.max(0, gained - baseline);
+        const level = levelFromExperience(currentExp) ?? base.level;
+        if (level === null || level === undefined) return null;
+        const nextExp = Array.isArray(xp_table) ? xp_table[level + 1] : undefined;
+        const remaining = (typeof nextExp === 'number') ? Math.max(0, nextExp - currentExp) : null;
+        const ratePerHour = (battleDuration > 0 && gained > 0) ? (3600 * gained / battleDuration) : 0;
+        const etaSeconds = (remaining !== null && ratePerHour > 0) ? (remaining / ratePerHour * 3600) : null;
+        return { level, currentExp, remaining, ratePerHour, etaSeconds, gained };
+    }
+
+    function formatEtaClock(etaSeconds) {
+        if (etaSeconds === null || !isFinite(etaSeconds)) return '';
+        const t = new Date(Date.now() + etaSeconds * 1000);
+        const pad = n => String(n).padStart(2, '0');
+        return `${t.getMonth() + 1}月${t.getDate()}日 ${pad(t.getHours())}:${pad(t.getMinutes())}`;
+    }
+
+
+
+    // skills_updated（载荷 endCharacterSkills，绝对等级/总经验，可能只含变化的技能）：
+    // 增量合并进基准，被更新技能的基线对齐到当前本场已获，避免与
+    // getLevelUpInfo 的「基准 + (本场已获 - 基线)」重复计算；其它技能不动。
+    function updateSkillBaseFromSkillsUpdated(playerName, skills) {
+        if (!playerName || !skills || Object.keys(skills).length === 0) return;
+        const st = skillStateByPlayer[playerName];
+        if (!st) { setSkillBase(playerName, skills); gmLevelUpRefresh(); return; }
+        st.skills = st.skills || {};
+        for (const skill of Object.keys(skills)) {
+            const v = skills[skill] || {};
+            const prev = st.skills[skill] || {};
+            st.skills[skill] = {
+                experience: (typeof v.experience === 'number') ? v.experience : (prev.experience ?? null),
+                level: (typeof v.level === 'number') ? v.level : (prev.level ?? null)
+            };
+            if (st.baseline && st.lastGained && typeof st.lastGained[skill] === 'number') {
+                st.baseline[skill] = st.lastGained[skill];
+            }
+        }
+        st.at = Date.now();
+        saveSkillState();
+        gmLevelUpRefresh();
+    }
+
 function getEdibleToolsData() {
     const data = JSON.parse(localStorage.getItem('Edible_Tools')) || {};
     data.Combat_Data = data.Combat_Data || {};
@@ -2296,30 +2595,13 @@ function getEdibleToolsData() {
 }
 
 
-    /* ===== 固定入口：战斗页「交战」标签后面（无悬浮窗） =====
-       原版 addBattlePlayerFoodButton / addBattlePlayerLootButton 会把按钮
-       插入 getCombatTabsContainer() 返回的容器；这里返回游戏战斗页的
-       标签栏容器，插入位置改为紧跟「交战」标签之后（分赃 → 出警）。
-       两个原版函数及其弹窗/统计逻辑保持原文不变。 */
-    function findCombatTab(container) {
-        if (!container) return null;
-        for (const child of container.children) {
-            const t = (child.textContent || '').trim();
-            if (t === '交战' || t === 'Battle' || t === 'Combat') return child;
-        }
-        return null;
-    }
-
+    /* ===== tab 入口（与 GM 原版一致，无可见悬浮窗） =====
+       原版 addBattlePlayerFoodButton / addBattlePlayerLootButton /
+       addBattlePlayerLevelUpButton 会把按钮插入 getCombatTabsContainer()
+       返回的容器；这里让它返回 display:contents 的按钮区，pinFloatingWindow
+       再把按钮区钉到「交战」tab 正后方，三个函数及其弹窗逻辑保持 GM 原文。 */
     function getCombatTabsContainer() {
-        // 优先按「交战」标签定位，避免误挂到其它页面的标签栏
-        const containers = document.querySelectorAll('div[class*="TabsComponent_tabsContainer"] > div > div > div');
-        for (const c of containers) {
-            if (findCombatTab(c)) return c;
-        }
-        // 兜底：原版食用工具的战斗页选择器（标签文案对不上时也能出按钮，
-        // 位置取第一个标签之后，战斗页第一个标签即「交战」）
-        return document.querySelector("#root > div > div > div.GamePage_gamePanel__3uNKN > div.GamePage_contentPanel__Zx4FH > div.GamePage_middlePanel__uDts7 > div.GamePage_mainPanel__2njyb > div > div:nth-child(1) > div > div > div > div.TabsComponent_tabsContainer__3BDUp > div > div > div")
-            || null;
+        return floatingTabsContainer;
     }
 
     function refreshItemIconUrl() {
@@ -2327,51 +2609,215 @@ function getEdibleToolsData() {
         if (url) item_icon_url = url;
     }
 
-    // 把已存在的两个按钮校正到「交战」正后方，顺序 分赃 → 出警；
-    // 游戏重绘标签栏后位置被冲掉时，靠定时检查自愈。
-    function ensureButtonsAfterCombatTab() {
-        const container = getCombatTabsContainer();
-        if (!container) return;
-        // 没抓到战斗数据时先拦一下，避免点开是空弹窗/NaN（容器层捕获）
-        if (!container.dataset.edibleGuard) {
-            container.dataset.edibleGuard = '1';
-            container.addEventListener('click', function (e) {
-                const btn = e.target && e.target.closest
-                    ? e.target.closest('.Button_battlePlayerLoot__custom, .Button_battlePlayerFood__custom')
-                    : null;
-                if (btn && Object.keys(battlePlayerLoot || {}).length === 0) {
-                    e.stopPropagation();
-                    e.preventDefault();
-                    showToast(isCN ? '还没抓到战斗数据：进战斗等打完第一波再点' : 'No battle data yet', 3500);
-                }
-            }, true);
-        }
-        let anchor = findCombatTab(container)
-            || Array.from(container.children).find(c => !(c.className || '').includes('__custom'))
-            || null;
-        if (!anchor) return;
-        const lootBtn = container.querySelector('.Button_battlePlayerLoot__custom');
-        const foodBtn = container.querySelector('.Button_battlePlayerFood__custom');
-        [lootBtn, foodBtn].forEach(btn => {
-            if (!btn) return;
-            if (anchor.nextSibling !== btn) container.insertBefore(btn, anchor.nextSibling);
-            anchor = btn;
-        });
+    function updateFloatingStatus() {
+        if (!floatingStatusEl) return;
+        const hasData = Object.keys(battlePlayerLoot || {}).length > 0;
+        var counts = window.__edibleMsgCounts || { init: 0, battle: 0 };
+        // 只用一个小圆点表示状态，不再用长文字把悬浮条撑大
+        floatingStatusEl.textContent = '';
+        floatingStatusEl.style.background = hasData ? '#3fb950' : '#f0c674';
+        floatingStatusEl.title = hasData
+            ? '战斗数据已抓到，点分赃/出警看'
+            : '等战斗数据（初始化 ' + counts.init + ' / 战斗 ' + counts.battle + '）';
     }
 
-    function initFixedButtons() {
-        const tick = () => {
+    // 找「交战」标签：优先认官方 tab 排（同排有战斗区域/寻找队伍/我的队伍），
+    // 其次 TabsComponent 容器，最后全页最小可见元素；排除我们自己的元素
+    var gmCachedAnchor = null;
+    function gmIsOurEl(el) {
+        return el && (el.id === 'edible-float-window' || (el.closest && el.closest('#edible-float-window')));
+    }
+    function findCombatTabAnchor() {
+        if (gmCachedAnchor && gmCachedAnchor.isConnected && !gmIsOurEl(gmCachedAnchor)
+            && (gmCachedAnchor.textContent || '').trim().indexOf('交战') === 0) return gmCachedAnchor;
+        gmCachedAnchor = null;
+        // 官网真实结构优先：MUI Tabs，button.MuiTab-root（选中 .Mui-selected），
+        // 文本 战斗区域/寻找队伍/交战 #N；锚点=交战 button，插入其父容器
+        try {
+            var muiTabs = document.querySelectorAll('button.MuiTab-root');
+            var muiAnchor = null, muiOfficial = 0;
+            for (var mi = 0; mi < muiTabs.length; mi++) {
+                var mt = (muiTabs[mi].textContent || '').trim();
+                if (mt.indexOf('交战') === 0 && mt.length <= 12 && !gmIsOurEl(muiTabs[mi])) muiAnchor = muiTabs[mi];
+                if (mt === '战斗区域' || mt === '寻找队伍' || mt === '我的队伍') muiOfficial++;
+            }
+            if (muiAnchor && muiOfficial >= 1) {
+                var mr = muiAnchor.getBoundingClientRect();
+                if (mr.width > 0 && mr.height > 0) { gmCachedAnchor = muiAnchor; return muiAnchor; }
+            }
+        } catch (e) {}
+        var rows = document.querySelectorAll('div');
+        for (var i = 0; i < rows.length; i++) {
+            var kids = rows[i].children;
+            if (!kids || kids.length < 3 || kids.length > 12) continue;
+            var anchor = null, official = 0;
+            for (var k = 0; k < kids.length; k++) {
+                var t = (kids[k].textContent || '').trim();
+                if (t.indexOf('交战') === 0 && t.length <= 12 && !gmIsOurEl(kids[k])) anchor = kids[k];
+                if (t === '战斗区域' || t === '寻找队伍' || t === '我的队伍'
+                    || t === 'Battle Zones' || t === 'Find Party' || t === 'My Party') official++;
+            }
+            if (anchor && official >= 1) {
+                var r0 = anchor.getBoundingClientRect();
+                if (r0.width > 0 && r0.height > 0) { gmCachedAnchor = anchor; return anchor; }
+            }
+        }
+        const containers = document.querySelectorAll('div[class*="TabsComponent_tabsContainer"] > div > div > div');
+        for (const c of containers) {
+            for (const child of c.children) {
+                const txt = (child.textContent || '').trim();
+                if ((txt.indexOf('交战') === 0 && txt.length <= 12) || txt === 'Battle' || txt === 'Combat') {
+                    gmCachedAnchor = child; return child;
+                }
+            }
+        }
+        let best = null, bestArea = Infinity;
+        document.querySelectorAll('div, span, button, a').forEach(el => {
+            if (gmIsOurEl(el)) return;
+            const txt = (el.textContent || '').trim();
+            if (txt.length > 12) return;
+            if (txt !== '交战' && txt !== 'Battle' && txt !== 'Combat'
+                && txt.indexOf('交战') !== 0) return;
+            const r = el.getBoundingClientRect();
+            if (r.width === 0 || r.height === 0 || r.bottom < 0 || r.top > window.innerHeight) return;
+            const area = r.width * r.height;
+            if (area < bestArea) { bestArea = area; best = el; }
+        });
+        gmCachedAnchor = best;
+        return best;
+    }
+
+    // 把分赃/出警/升级作为官方同款 tab 插入「交战」旁边，钉死不动；
+    // 找不到交战 tab 就隐藏（不飘在别处）
+    function pinFloatingWindow(win) {
+        // 顺序校正：分赃 → 出警 → 升级（按钮被重加到末尾时拉回顺序；已正确则不动，避免观察器自触发）
+        try {
+            if (floatingTabsContainer) {
+                const ordered = ['.Button_battlePlayerLoot__custom', '.Button_battlePlayerFood__custom', '.Button_battleLevelUp__custom']
+                    .map(sel => floatingTabsContainer.querySelector(sel)).filter(Boolean);
+                const current = Array.from(floatingTabsContainer.children).filter(el => ordered.includes(el));
+                if (current.some((el, i) => el !== ordered[i])) ordered.forEach(el => floatingTabsContainer.appendChild(el));
+            }
+        } catch (e) {}
+        const anchor = findCombatTabAnchor();
+        if (!anchor || !anchor.parentNode) { win.style.display = 'none'; return; }
+        if (win.parentNode !== anchor.parentNode || win.previousElementSibling !== anchor) {
+            anchor.parentNode.insertBefore(win, anchor.nextSibling);
+        }
+        win.style.display = 'contents';
+        stylePinnedButtons(anchor);
+    }
+
+    function stylePinnedButtons(anchor) {
+        if (!floatingTabsContainer) return;
+        anchor = anchor || findCombatTabAnchor();
+        if (!anchor) return;
+        // 尺寸/字体/圆角克隆「交战」tab；底色取同排未选中 tab（交战是选中态蓝底，
+        // 三个新 tab 若全蓝会像被选中），找不到未选中同排才用交战的底色
+        var colorSrc = anchor;
+        if (anchor.parentNode) {
+            for (var i = 0; i < anchor.parentNode.children.length; i++) {
+                var sib = anchor.parentNode.children[i];
+                var st = (sib.textContent || '').trim();
+                if (sib !== anchor && !gmIsOurEl(sib)
+                    && !(sib.classList && sib.classList.contains('Mui-selected'))
+                    && (st === '战斗区域' || st === '寻找队伍' || st === '我的队伍')) { colorSrc = sib; break; }
+            }
+        }
+        var cs = getComputedStyle(anchor);
+        var cc = getComputedStyle(colorSrc);
+        var props = {
+            display: 'flex', alignItems: 'center', justifyContent: 'center',
+            height: cs.height, minHeight: cs.minHeight, padding: cs.padding,
+            margin: cs.margin, fontSize: cs.fontSize, fontFamily: cs.fontFamily,
+            fontWeight: cs.fontWeight, lineHeight: cs.lineHeight,
+            borderRadius: cs.borderRadius, border: cc.border,
+            backgroundColor: cc.backgroundColor, backgroundImage: cc.backgroundImage,
+            color: cc.color, cursor: 'pointer', whiteSpace: 'nowrap',
+            boxSizing: cs.boxSizing, flexShrink: '0', userSelect: 'none',
+            webkitUserSelect: 'none'
+        };
+        floatingTabsContainer.querySelectorAll('.Button_battlePlayerLoot__custom, .Button_battlePlayerFood__custom, .Button_battleLevelUp__custom')
+            .forEach(btn => {
+                btn.className = String(anchor.className || '').split(' ').filter(function (c) {
+                    return c && c !== 'Mui-selected'; // 克隆 MUI tab 类名但不带选中态
+                }).join(' ') + ' ' + btn.className.split(' ').filter(function (c) {
+                    return c.indexOf('__custom') > -1;
+                }).join(' ');
+                Object.keys(props).forEach(function (k) { btn.style[k] = props[k]; });
+            });
+    }
+
+    function initFloatingWindow() {
+        const build = () => {
+            if (!document.body) { setTimeout(build, 300); return; }
+            if (document.getElementById('edible-float-window')) return;
+
+            const win = document.createElement('div');
+            win.id = 'edible-float-window';
+            // 容器本身不渲染（display:contents），三个按钮直接成为官方 tab 排的一员；
+            // 没找到交战 tab 前先隐藏，不飘在页面别处
+            win.style.cssText = 'display:none;';
+
+            floatingStatusEl = document.createElement('div');
+            floatingStatusEl.style.cssText = 'display:none;'; // 状态点不进官方 tab 排，只留 title 诊断
+            win.appendChild(floatingStatusEl);
+
+            // 按钮区：前两个占位子元素供原版函数取 referenceTab / 插入位置
+            floatingTabsContainer = document.createElement('div');
+            floatingTabsContainer.style.cssText = 'display:contents;';
+            const ph1 = document.createElement('span'); ph1.style.display = 'none';
+            const ph2 = document.createElement('span'); ph2.style.display = 'none';
+            floatingTabsContainer.appendChild(ph1);
+            floatingTabsContainer.appendChild(ph2);
+            // 没抓到战斗数据时先拦一下，避免点开是空弹窗/NaN
+            floatingTabsContainer.addEventListener('click', function (e) {
+                // 「升级」只要抓到过技能基准就能开（没战斗数据时只显示等级、没有预计时间）
+                const isLevelBtn = e.target && e.target.closest && e.target.closest('.Button_battleLevelUp__custom');
+                if (isLevelBtn && Object.keys(skillStateByPlayer || {}).length > 0) return;
+                if (Object.keys(battlePlayerLoot || {}).length === 0) {
+                    e.stopPropagation();
+                    e.preventDefault();
+                    showToast(isCN ? '还没抓到战斗数据：刷新游戏页，进战斗等状态变绿再点' : '还没抓到战斗数据：刷新游戏页，进战斗等状态变绿再点', 3500);
+                }
+            }, true);
+            win.appendChild(floatingTabsContainer);
+
+            document.body.appendChild(win);
+            updateFloatingStatus();
+            refreshItemIconUrl();
+            addBattlePlayerLootButton();
+            addBattlePlayerFoodButton();
+            addBattlePlayerLevelUpButton();
+
+            stylePinnedButtons();
+            pinFloatingWindow(win);
+
+            // 不可拖动：滚动/缩放/游戏重绘后都重新钉回「交战」旁边
+            window.addEventListener('scroll', () => pinFloatingWindow(win), true);
             try {
+                let pinTimer = null;
+                const mo = new MutationObserver(() => {
+                    if (pinTimer) return;
+                    pinTimer = setTimeout(() => { pinTimer = null; pinFloatingWindow(win); }, 250);
+                });
+                mo.observe(document.body, { childList: true, subtree: true });
+            } catch (e) {}
+            window.addEventListener('resize', () => pinFloatingWindow(win));
+            setInterval(() => {
+                if (!win.isConnected) document.body.appendChild(win); // 暂存 body，pin 找不到交战会隐藏
                 refreshItemIconUrl();
                 addBattlePlayerLootButton();
                 addBattlePlayerFoodButton();
-                ensureButtonsAfterCombatTab();
-            } catch (e) {}
+                addBattlePlayerLevelUpButton();
+                stylePinnedButtons();
+                updateFloatingStatus();
+                pinFloatingWindow(win);
+            }, 600);
         };
-        tick();
-        // 切到战斗页 / 游戏重绘标签栏后自动补上并校正位置
-        setInterval(tick, 1000);
+        build();
     }
+
 
 function addBattlePlayerFoodButton() {
     var tabsContainer = getCombatTabsContainer();
@@ -2384,7 +2830,7 @@ function addBattlePlayerFoodButton() {
     var battlePlayerFoodButton = document.createElement('div');
     battlePlayerFoodButton.className = referenceTab.className + ' Button_battlePlayerFood__custom';
     battlePlayerFoodButton.setAttribute('script_translatedfrom', 'New Action');
-    battlePlayerFoodButton.textContent = isCN ? "出警" : "Dispatch";
+    battlePlayerFoodButton.textContent = isCN ? "出警" : "出警";
 
     battlePlayerFoodButton.addEventListener('click', function () {
         const edibleTools = getEdibleToolsData();
@@ -2483,14 +2929,14 @@ function addBattlePlayerFoodButton() {
 
                     dataHtml += `
                         <div style="display: flex; align-items: center; background-color: #2c2e45; border-radius: 0.3125rem; padding: 0.25rem; margin-bottom: 0.5rem; border: 0.0625rem solid #98a7e9;"
-                             data-alt="${consumptionPerHour.toFixed(1)}/h">
+                             data-alt="${consumptionPerHour.toFixed(1)}/时">
                             <span style="color: ${isMinItem ? 'red' : 'white'};
                                 min-width: ${maxQuantityLength * 10}px;
                                 text-align: center;">
                                 ${formatPrice(itemData.数量)}
                             </span>
                             ${svgIcon}
-                            <span style="color: ${isMinItem ? 'red' : 'white'};">${isCN && e2c[itemName] ? e2c[itemName] : itemName}</span>
+                            <span style="color: ${isMinItem ? 'red' : 'white'};">${gmCnName(itemName, '未知物品')}</span>
                         </div>`;
                 });
 
@@ -2500,11 +2946,11 @@ function addBattlePlayerFoodButton() {
                     : `${minTime.toFixed(1)}天`;
                 dataHtml += `
                 <div style="margin-top: 0.9375rem; padding-top: 0.625rem; border-top: 0.0625rem solid #98a7e9;">
-                    <p style="color: ${isMinTimePlayer ? 'red' : '#4CAF50'}; margin: 0; font-weight: bold; text-align: center;">${isCN ? "剩余时间" : "Duration"}: ${timeDisplay}</p>
+                    <p style="color: ${isMinTimePlayer ? 'red' : '#4CAF50'}; margin: 0; font-weight: bold; text-align: center;">${isCN ? "剩余时间" : "剩余时间"}: ${timeDisplay}</p>
                 </div>
                 <div style="margin-top: 0.625rem; text-align: center;">
-                    <p style="color: gold; margin: 0; font-weight: bold;">${isCN ? "每分回血" : "HP Regen/min"}: ${isNaN(HpRegen) ? (isCN ? "等待数据稳定" : "Waiting for stable data") : `${HpRegen.toFixed(0)}(${HpRegenMax})`}</p>
-                    <p style="color: gold; margin: 0; font-weight: bold;">${isCN ? "每分回蓝" : "MP Regen/min"}: ${isNaN(MpRegen) ? (isCN ? "等待数据稳定" : "Waiting for stable data") : `${MpRegen.toFixed(0)}(${MpRegenMax})`}</p>
+                    <p style="color: gold; margin: 0; font-weight: bold;">${isCN ? "每分回血" : "每分回血"}: ${isNaN(HpRegen) ? (isCN ? "等待数据稳定" : "等待数据稳定") : `${HpRegen.toFixed(0)}(${HpRegenMax})`}</p>
+                    <p style="color: gold; margin: 0; font-weight: bold;">${isCN ? "每分回蓝" : "每分回蓝"}: ${isNaN(MpRegen) ? (isCN ? "等待数据稳定" : "等待数据稳定") : `${MpRegen.toFixed(0)}(${MpRegenMax})`}</p>
                 </div>`;
 
                 // 光环显示
@@ -2513,10 +2959,10 @@ function addBattlePlayerFoodButton() {
                     const auraHrid = playerAura.split('/').pop();
                     const auraItemHrid = `/items/${auraHrid}`;
                     const auraName = item_hrid_to_name[auraItemHrid] || auraHrid;
-                    const transferAuraName = isCN && e2c[auraName] ? e2c[auraName] : auraName;
+                    const transferAuraName = gmCnName(auraName, '光环');
                     dataHtml += `
                     <div style="margin-top: 0.625rem; text-align: center;">
-                    <p style="color: #98a7e9; margin: 0; font-weight: bold;">${isCN ? "光环" : "Aura"}: ${transferAuraName}</p></div>`;
+                    <p style="color: #98a7e9; margin: 0; font-weight: bold;">${isCN ? "光环" : "光环"}: ${transferAuraName}</p></div>`;
                 }
 
                 dataHtml += `</div>`;
@@ -2551,7 +2997,7 @@ function addBattlePlayerFoodButton() {
 
             // 清除数据按钮
             let clearDataButton = document.createElement('button');
-            clearDataButton.textContent = isCN ? '清除数据' : 'Clear Data';
+            clearDataButton.textContent = isCN ? '清除数据' : '清除数据';
             clearDataButton.style.backgroundColor = '#f44336';
             clearDataButton.style.color = 'white';
             clearDataButton.style.border = 'none';
@@ -2559,18 +3005,18 @@ function addBattlePlayerFoodButton() {
             clearDataButton.style.borderRadius = '0.3125rem';
             clearDataButton.style.cursor = 'pointer';
             clearDataButton.onclick = () => {
-                if (confirm(isCN ? '确认清除所有数据？' : 'Are you sure you want to clear all data?')) {
+                if (confirm(isCN ? '确认清除所有数据？' : '确认清除所有数据？')) {
                     const edibleTools = JSON.parse(localStorage.getItem('Edible_Tools')) || {};
                     edibleTools.Combat_Data = edibleTools.Combat_Data || {};
                     edibleTools.Combat_Data.Combat_Player_Data = {};
                     localStorage.setItem('Edible_Tools', JSON.stringify(edibleTools));
-                    alert(isCN ? '数据已清除！' : 'Data cleared!');
+                    alert(isCN ? '数据已清除！' : '数据已清除！');
                 }
             };
 
             // 切换显示按钮
             let toggleConsumptionButton = document.createElement('button');
-            toggleConsumptionButton.textContent = isCN ? '切换显示' : 'Toggle Display';
+            toggleConsumptionButton.textContent = isCN ? '切换显示' : '切换显示';
             toggleConsumptionButton.style.backgroundColor = '#4357af';
             toggleConsumptionButton.style.color = 'white';
             toggleConsumptionButton.style.border = 'none';
@@ -2593,7 +3039,7 @@ function addBattlePlayerFoodButton() {
 
             // 关闭按钮
             let closeButton = document.createElement('button');
-            closeButton.textContent = isCN ? '关闭' : 'Close';
+            closeButton.textContent = isCN ? '关闭' : '关闭';
             closeButton.style.backgroundColor = '#4357af';
             closeButton.style.color = 'white';
             closeButton.style.border = 'none';
@@ -2613,11 +3059,9 @@ function addBattlePlayerFoodButton() {
             document.body.appendChild(popup);
         });
 
-        // 插入按钮：紧跟「交战」（已有分赃则跟在分赃后面），顺序 交战 → 分赃 → 出警
-        var foodAnchor = tabsContainer.querySelector('.Button_battlePlayerLoot__custom')
-            || findCombatTab(tabsContainer)
-            || tabsContainer.children[0];
-        tabsContainer.insertBefore(battlePlayerFoodButton, foodAnchor.nextSibling);
+        // 插入按钮
+        var lastTab = tabsContainer.children[tabsContainer.children.length - 1];
+        tabsContainer.insertBefore(battlePlayerFoodButton, lastTab.nextSibling);
 
         // 按钮样式
         var style = document.createElement('style');
@@ -2654,7 +3098,7 @@ function addBattlePlayerLootButton() {
     var battlePlayerLootButton = document.createElement('div');
     battlePlayerLootButton.className = referenceTab.className + ' Button_battlePlayerLoot__custom';
     battlePlayerLootButton.setAttribute('script_translatedfrom', 'New Action');
-    battlePlayerLootButton.textContent = isCN ? "分赃" : "Loot";
+    battlePlayerLootButton.textContent = isCN ? "分赃" : "分赃";
 
     // 按钮点击事件
     battlePlayerLootButton.addEventListener('click', function() {
@@ -2664,13 +3108,13 @@ function addBattlePlayerLootButton() {
         const EPH = (60 * 60 * (battleRunCount - 1) / battleDuration)
 
         const skillTranslation = {
-            attack: isCN ? '攻击' : 'Attack',
-            defense: isCN ? '防御' : 'Defense',
-            intelligence: isCN ? '智力' : 'Intelligence',
-            melee: isCN ? '近战' : 'Melee',
-            stamina: isCN ? '耐力' : 'Stamina',
-            magic: isCN ? '魔法' : 'Magic',
-            ranged: isCN ? '远程' : 'Ranged',
+            attack: isCN ? '攻击' : '攻击',
+            defense: isCN ? '防御' : '防御',
+            intelligence: isCN ? '智力' : '智力',
+            melee: isCN ? '近战' : '近战',
+            stamina: isCN ? '耐力' : '耐力',
+            magic: isCN ? '魔法' : '魔法',
+            ranged: isCN ? '远程' : '远程',
         };
 
         if (isMobile) {
@@ -2839,15 +3283,15 @@ function addBattlePlayerLootButton() {
                 dataHtml += `
                         <div style="color: ${color}; font-weight: bold; font-size: ${isMobile ? '0.625rem' : '1rem'}; margin: ${isMobile ? '0.125rem 0' : '0.625rem 0'};">
                             <div style="margin-bottom: ${isMobile ? '0.25rem' : '0.5rem'};">
-                                ${isCN ? '总计价值' : 'Total Revenue'}: ${formatPrice(totalPrice)}<br>
-                                ${isCN ? '每天收入' : 'Daily Revenue'}: ${pricePerDay}/d
+                                ${isCN ? '总计价值' : '总计价值'}: ${formatPrice(totalPrice)}<br>
+                                ${isCN ? '每天收入' : '每天收入'}: ${pricePerDay}/天
                             </div>
                             ${totalExpectPrice > 0 ? `
                                 <div style="height: 0.0625rem; background: #98a7e9; margin: ${isMobile ? '0.1875rem 0' : '0.375rem 0'}; "></div>
                                 <div style="color: ${totalPrice > totalExpectPrice ? '#4CAF50':'#FF0000'}; margin-bottom: ${isMobile ? '0.25rem' : '0.5rem'};">
-                                    ${(!isMobile) ? `${isCN ? '期望产值' : 'Expected Revenue'}: ${formatPrice(totalExpectPrice)}<br>` : ''}
-                                    ${isCN ? '期望日入' : 'NoRNG Daily'}: ${ExpectPricePerDay}/d<br>
-                                    ${isCN ? '期望日利' : 'Expected Daily'}: ${formatPrice(expectedProfitPerDay)}/d
+                                    ${(!isMobile) ? `${isCN ? '期望产值' : '期望产值'}: ${formatPrice(totalExpectPrice)}<br>` : ''}
+                                    ${isCN ? '期望日入' : '期望日入'}: ${ExpectPricePerDay}/天<br>
+                                    ${isCN ? '期望日利' : '期望日利'}: ${formatPrice(expectedProfitPerDay)}/天
                                 </div>
                             ` : ''}
                         </div>`;
@@ -2873,8 +3317,16 @@ function addBattlePlayerLootButton() {
                 dataHtml += `
                 <div style="height: 0.0625rem; background: #98a7e9; margin: ${isMobile ? '0.1875rem 0' : '0.375rem 0'}; "></div>
                 <div style="color: #FFC107; font-size: ${isMobile ? '0.625rem' : '1rem'}; font-weight: bold; margin: ${isMobile ? '0.125rem 0' : '0.625rem 0'};">
-                    ${isCN ? `${translatedSkillName}经验` : `${translatedSkillName} EXP`}: ${xpPerHours}/h<br>
-                    ${isCN ? `总计经验` : `Total EXP`}: ${totalXpPerHours}/h<br>
+                    ${isCN ? `${translatedSkillName}经验` : `${translatedSkillName}经验`}: ${xpPerHours}/时<br>
+                    ${isCN ? `总计经验` : `总计经验`}: ${totalXpPerHours}/时<br>
+                    ${(() => {
+                        const info = maxSkill ? getLevelUpInfo(player, maxSkill) : null;
+                        if (!info) return '';
+                        const eta = info.etaSeconds !== null
+                            ? `${isCN ? '预计' : '预计'} ${formatSeconds(info.etaSeconds)}${isCN ? '后升级' : ''} (${formatEtaClock(info.etaSeconds)})`
+                            : (isCN ? '升级时间待战斗数据' : '升级时间待战斗数据');
+                        return `${isCN ? '当前' : '当前'} ${info.level} · ${eta}<br>`;
+                    })()}
                 </div>`;
 
                 let sortedItems = Object.keys(lootItems)
@@ -2912,7 +3364,7 @@ function addBattlePlayerLootButton() {
 					<div style="display: flex; align-items: center; background-color: #2c2e45; border-radius: 0.3125rem; padding: ${isMobile ? '0.1875rem' : '0.5rem'}; margin-bottom: ${isMobile ? '0.1875rem' : '0.5rem'}; border: 0.0625rem solid #98a7e9; white-space: nowrap; flex-shrink: 0;">
 							<span style="color: white; margin-right: 0.1875rem; min-width: ${isMobile ? maxQuantityLength * 0.3125 : maxQuantityLength * 0.5}rem; text-align: center; font-size: ${isMobile ? '0.625rem' : '1rem'}; line-height: 1.2;">${quantity}</span>
 						${svgIcon.outerHTML}
-						<span style="color: white; white-space: nowrap; font-size: ${isMobile ? '0.625rem' : '1rem'}; line-height: 1.2;">${isCN && e2c[item] ? e2c[item] : item}</span>
+						<span style="color: white; white-space: nowrap; font-size: ${isMobile ? '0.625rem' : '1rem'}; line-height: 1.2;">${gmCnName(item, '未知物品')}</span>
 					</div>`;
                 }
                 dataHtml += '</div>';
@@ -2938,7 +3390,7 @@ function addBattlePlayerLootButton() {
             popup.innerHTML = dataHtml;
 
             const newElement = document.createElement('div');
-            newElement.textContent = `${EPH.toFixed(1)} EPH ${formatSeconds(battleDuration)}`;
+            newElement.textContent = `每小时 ${EPH.toFixed(1)} 场 · 已打 ${formatSeconds(battleDuration)}`;
             newElement.style.position = 'absolute';
             newElement.style.top = '0';
             newElement.style.left = '50%';
@@ -2978,9 +3430,9 @@ function addBattlePlayerLootButton() {
             document.body.appendChild(popup);
         });
 
-        // 将按钮插入到「交战」标签后面
-        var lootAnchor = findCombatTab(tabsContainer) || tabsContainer.children[0];
-        tabsContainer.insertBefore(battlePlayerLootButton, lootAnchor.nextSibling);
+        // 将按钮插入到最后一个标签后面
+        var lastTab = tabsContainer.children[tabsContainer.children.length - 1];
+        tabsContainer.insertBefore(battlePlayerLootButton, lastTab.nextSibling);
 
         // 添加按钮样式
         var style = document.createElement('style');
@@ -2998,6 +3450,97 @@ function addBattlePlayerLootButton() {
 			}
 		`;
         document.head.appendChild(style);
+    }
+
+
+    function buildLevelUpHtml() {
+        const isMobile = window.innerWidth < 768;
+        const players = Object.keys(battlePlayerData || {}).length > 0
+            ? Object.keys(battlePlayerData)
+            : Object.keys(skillStateByPlayer || {});
+        players.sort((a, b) => (b === currentPlayerName) - (a === currentPlayerName));
+        let dataHtml = '<div style="display:flex;flex-direction:' + (isMobile ? 'column' : 'row')
+            + ';flex-wrap:nowrap;background-color:#131419;padding:' + (isMobile ? '0.3125rem' : '0.625rem')
+            + ';border-radius:0.625rem;color:white;">';
+        let anyInfo = false;
+        for (const player of players) {
+            const rows = [];
+            for (const skill of COMBAT_SKILLS) {
+                const info = getLevelUpInfo(player, skill);
+                const gained = battlePlayerData[player]?.skillexp?.[skill] || 0;
+                const rate = (battleDuration > 0 && gained > 0) ? 3600 * gained / battleDuration : 0;
+                if (!info && rate <= 0) continue;
+                rows.push({ skill, info, rate });
+            }
+            if (rows.length === 0) continue;
+            anyInfo = true;
+            rows.sort((a, b) => b.rate - a.rate);
+            const main = rows[0];
+            dataHtml += `<div style="flex:1 0 auto;min-width:11rem;margin:${isMobile ? '0.3125rem 0' : '0.625rem'};padding:${isMobile ? '0.5rem' : '0.625rem'};border-radius:0.625rem;background-color:#1e1e2f;border:0.0625rem solid #98a7e9;">`;
+            dataHtml += `<h3 style="color:white;margin:0 0 0.5rem 0;font-size:${isMobile ? '0.85rem' : '1.25rem'};">${player} · 战斗升级</h3>`;
+            if (main.info && main.info.etaSeconds !== null) {
+                dataHtml += `<div style="color:#FFC107;font-weight:bold;font-size:${isMobile ? '0.8rem' : '1rem'};margin-bottom:0.5rem;">`
+                    + `${COMBAT_SKILL_CN[main.skill] || main.skill} 等级${main.info.level} → ${main.info.level + 1}：`
+                    + `预计 ${formatSeconds(main.info.etaSeconds)}后 (${formatEtaClock(main.info.etaSeconds)})</div>`;
+            } else if (!battleDuration) {
+                dataHtml += `<div style="color:#f2d38a;font-size:${isMobile ? '0.75rem' : '0.9rem'};margin-bottom:0.5rem;">还没抓到战斗数据，先打一会儿再点，预计时间会出来</div>`;
+            }
+            for (const r of rows) {
+                const name = COMBAT_SKILL_CN[r.skill] || r.skill;
+                const lvl = r.info ? `等级${r.info.level}` : '等级?';
+                const rateTxt = r.rate > 0 ? `${formatPrice(r.rate)}/时` : '—/时';
+                const remainTxt = r.info && r.info.remaining !== null ? `还差 ${formatPrice(r.info.remaining)}` : '';
+                const etaTxt = r.info && r.info.etaSeconds !== null ? `${formatSeconds(r.info.etaSeconds)} (${formatEtaClock(r.info.etaSeconds)})` : '待数据';
+                const isMain = r === main;
+                dataHtml += `<div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:0.35rem 0.75rem;background-color:#2c2e45;border-radius:0.3125rem;padding:${isMobile ? '0.3rem 0.5rem' : '0.5rem'};margin-bottom:0.35rem;border:0.0625rem solid ${isMain ? '#FFC107' : '#98a7e9'};white-space:nowrap;font-size:${isMobile ? '0.75rem' : '0.95rem'};">`
+                    + `<span style="color:${isMain ? '#FFC107' : 'white'};font-weight:${isMain ? 'bold' : 'normal'};">${name} ${lvl}</span>`
+                    + `<span style="color:#aeb8e8;">${rateTxt}</span>`
+                    + `<span style="color:#aeb8e8;">${remainTxt}</span>`
+                    + `<span style="color:#4CAF50;font-weight:bold;">${etaTxt}</span></div>`;
+            }
+            dataHtml += '</div>';
+        }
+        if (!anyInfo) {
+            dataHtml += `<div style="padding:1rem;color:#f2d38a;">还没抓到技能数据：刷新游戏页，等状态点变绿、打一会儿战斗再点「升级」。</div>`;
+        }
+        dataHtml += '</div>';
+        dataHtml += '<div style="color:#8b96c9;font-size:0.7rem;text-align:center;margin-top:0.35rem;">实时更新：每场战斗获得经验后自动重算</div>';
+        return dataHtml;
+    }
+    function openLevelUpPopup() {
+        if (gmLevelUpPopupEl && gmLevelUpPopupEl.isConnected) { gmLevelUpRefresh(); return; }
+        let popup = document.createElement('div');
+        popup.style.cssText = 'position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);'
+            + 'background-color:#131419;border:0.0625rem solid #98a7e9;padding:0.625rem;'
+            + 'border-radius:0.625rem;z-index:10000;max-width:94%;max-height:90%;overflow:auto;';
+        let body = document.createElement('div');
+        body.id = 'gm-levelup-body';
+        body.innerHTML = buildLevelUpHtml();
+        popup.appendChild(body);
+        let closeButton = document.createElement('button');
+        closeButton.textContent = '关闭';
+        closeButton.style.cssText = 'display:block;margin:0.5rem auto 0 auto;background-color:#4357af;color:white;'
+            + 'border:none;padding:0.4rem 1.25rem;border-radius:0.3125rem;cursor:pointer;font-size:0.875rem;';
+        closeButton.onclick = function () { gmLevelUpPopupEl = null; popup.remove(); };
+        popup.appendChild(closeButton);
+        document.body.appendChild(popup);
+        gmLevelUpPopupEl = popup;
+    }
+
+    /* ===== 「升级」按钮：战斗技能升级时间 ===== */
+    function addBattlePlayerLevelUpButton() {
+        var tabsContainer = getCombatTabsContainer();
+        var referenceTab = tabsContainer ? tabsContainer.children[1] : null;
+        if (!tabsContainer || !referenceTab) return;
+        if (tabsContainer.querySelector('.Button_battleLevelUp__custom')) return;
+
+        var btn = document.createElement('div');
+        btn.className = referenceTab.className + ' Button_battleLevelUp__custom';
+        btn.setAttribute('script_translatedfrom', 'New Action');
+        btn.textContent = isCN ? "升级" : "升级";
+        btn.addEventListener('click', function () { openLevelUpPopup(); });
+        var lastTab = tabsContainer.children[tabsContainer.children.length - 1];
+        tabsContainer.insertBefore(btn, lastTab.nextSibling);
     }
 
 })();
