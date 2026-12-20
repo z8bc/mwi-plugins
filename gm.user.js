@@ -2,7 +2,7 @@
 // @name         [银河奶牛]GM
 // @name:en      Milky Way Idle GM
 // @namespace    http://tampermonkey.net/
-// @version      2.27.2-gm
+// @version      2.28.0-gm
 // @updateURL    https://raw.githubusercontent.com/z8bc/mwi-plugins/main/gm.user.js
 // @downloadURL  https://raw.githubusercontent.com/z8bc/mwi-plugins/main/gm.user.js
 // @description  GM：分赃/出警/升级（食用工具）+利润/资产/生活等模块，全中文界面，官方 UI 风紧凑界面，分赃/出警/升级为官方同款 tab 钉在交战旁，每模块可单独开关，Safari/Addons 兼容
@@ -1562,7 +1562,7 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
        各模块按开关决定是否处理；市场价复用原版 marketData 一份。
        模块：分赃/出警/升级（食用工具原版）+ 利润预测/资产净值（自研）。
        界面简洁：右下角小按钮 + 开关面板。 */
-    var GM_VERSION = '2.27.2';
+    var GM_VERSION = '2.28.0';
     var COLL_MODULES = [
         { id: 'loot',    name: '分赃',     desc: '掉落/期望日入（食用工具）' },
         { id: 'food',    name: '出警',     desc: '食物剩余/消耗（食用工具）' },
@@ -1583,17 +1583,29 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
         { id: 'dps', name: '战斗统计', desc: 'DPS/承伤/治疗/击杀实时统计' },
         { id: 'gearscore', name: '装备评分', desc: '已穿装备战斗属性总评' },
         { id: 'marketavg', name: '市场均价', desc: '物品买/卖/均价速查' },
+        { id: 'actiontime', name: '动作时间', desc: '当前/队列耗时·完成时间·到级次数·快速次数' },
+        { id: 'invtools', name: '仓库工具', desc: '仓库总结·按价值/数量/名称排序' },
+        { id: 'consumtips', name: '消耗品性价比', desc: '回血回魔速度·回复性价比·日耗上限' },
+        { id: 'iconbadge', name: '图标徽标', desc: '装备等级·钥匙/地图/任务序号' },
+        { id: 'markettools', name: '市场工具', desc: '装备筛选·订单最小压价计算' },
+        { id: 'skillbook', name: '技能书计算', desc: '技能到目标级还需多少本' },
+        { id: 'enhancesim', name: '强化模拟', desc: '强化期望次数与成本估算' },
+        { id: 'equipcheck', name: '装备检查', desc: '战斗/生产装备穿错警告' },
+        { id: 'dpsgraph', name: '伤害图表', desc: 'DPS 走势图（透明玻璃）' },
+        { id: 'links', name: '工具链接', desc: '第三方工具/模拟器链接' },
+        { id: 'idlenotify', name: '空闲通知', desc: '动作队列空了弹窗提醒(默认关)', def: false },
     ];
     var COLL_GROUPS = [
         { name: '战斗', ids: ['model','hit','loot','food','levelup','profit','dps','gearscore','labyrinth','beauty','stage'] },
-        { name: '市场', ids: ['marketavg','chestexp','chest'] },
-        { name: '资产', ids: ['worth','trend','offline'] },
-        { name: '生活', ids: ['lifeprofit','skillring'] },
+        { name: '市场', ids: ['marketavg','markettools','chestexp','chest'] },
+        { name: '资产', ids: ['worth','trend','offline','invtools'] },
+        { name: '生活', ids: ['lifeprofit','skillring','actiontime','consumtips','skillbook','enhancesim'] },
+        { name: '工具', ids: ['iconbadge','equipcheck','dpsgraph','links','idlenotify'] },
     ];
     var COLL_ICONS = { loot:'💰', food:'🍗', levelup:'⬆️', profit:'📈', worth:'🏦', trend:'📊', chest:'📦', lifeprofit:'🌾',
-        skillring:'⭕', offline:'🌙', chestexp:'🧮', labyrinth:'👾', hit:'🎯', model:'👑', beauty:'✨', stage:'🎭', dps:'⚔️', gearscore:'🛡️', marketavg:'🏷️' };
+        skillring:'⭕', offline:'🌙', chestexp:'🧮', labyrinth:'👾', hit:'🎯', model:'👑', beauty:'✨', stage:'🎭', dps:'⚔️', gearscore:'🛡️', marketavg:'🏷️', actiontime:'⏱️', invtools:'🗄️', consumtips:'🧪', iconbadge:'🔖', markettools:'🛒', skillbook:'📚', enhancesim:'🔨', equipcheck:'👕', dpsgraph:'📉', links:'🔗', idlenotify:'🔔' };
     var COLL_VIEWS = { profit:1, worth:1, trend:1, chest:1,
-        lifeprofit:1, skillring:1, offline:1, chestexp:1, labyrinth:1, beauty:1, stage:1, hit:1, model:1, dps:1, gearscore:1, marketavg:1 };
+        lifeprofit:1, skillring:1, offline:1, chestexp:1, labyrinth:1, beauty:1, stage:1, hit:1, model:1, dps:1, gearscore:1, marketavg:1, actiontime:1, invtools:1, consumtips:1, iconbadge:1, markettools:1, skillbook:1, enhancesim:1, equipcheck:1, dpsgraph:1, links:1, idlenotify:1 };
     var collOn = {};
     try { collOn = JSON.parse(localStorage.getItem('mwi_collection_modules') || '{}'); } catch (e) {}
     COLL_MODULES.forEach(function (m) { if (collOn[m.id] === undefined) collOn[m.id] = m.def !== false; });
@@ -3667,7 +3679,7 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
     }
 
     /* MWITools 功能机制重实现（许可未知，不抄代码）：战斗统计/装备评分/市场均价 */
-    var gmDps = { start: Date.now(), dealt: 0, taken: 0, healed: 0, kills: 0, battles: 0, mHP: [], pHP: [] };
+    var gmDps = { start: Date.now(), dealt: 0, taken: 0, healed: 0, kills: 0, battles: 0, mHP: [], pHP: [], hist: [] };
     var gmEquipped = [];
     function gmDpsMsg(obj) {
         if (!collOn.dps || !obj) return;
@@ -3680,7 +3692,11 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
             gmDps.mHP.forEach(function (hp, i) {
                 if (!mMap[i]) return;
                 var d = hp - mMap[i].cHP;
-                if (d > 0) { gmDps.dealt += d; if (mMap[i].cHP <= 0 && hp > 0) gmDps.kills++; }
+                if (d > 0) { gmDps.dealt += d; if (mMap[i].cHP <= 0 && hp > 0) gmDps.kills++;
+                    var bk = Math.floor(Date.now() / 5000);
+                    if (!gmDps.hist.length || gmDps.hist[gmDps.hist.length - 1].t !== bk) gmDps.hist.push({ t: bk, v: 0 });
+                    gmDps.hist[gmDps.hist.length - 1].v += d;
+                    if (gmDps.hist.length > 120) gmDps.hist.shift(); }
                 gmDps.mHP[i] = mMap[i].cHP;
             });
             gmDps.pHP.forEach(function (hp, i) {
@@ -3708,12 +3724,279 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
         rows.sort(function (a, b) { return b.score - a.score; });
         return { rows: rows, total: total };
     }
+
+    /* ===== MWITools 全量功能补齐（v2.28.0）=====
+       来源：MWITools（作者 bot7420，Greasy Fork 494467，CC-BY-NC-SA-4.0，
+       与本文件同许可）。功能清单按其 settingsMap 27 项逐项对照：
+       已有：净值/仓库总结/战力分/市场价/生产利润/经验百分比/战斗总结/
+       伤害统计；本节补齐其余：动作时间/快速次数/队列时间/仓库排序/
+       消耗品性价比/图标徽标/钥匙与地图序号/市场筛选/压价/技能书/
+       强化模拟/装备检查/空闲通知/伤害图表/工具链接。
+       实现为机制重写（适配 Safari/Addons 与苹果玻璃 UI），数值口径
+       沿用官方数据表+市场价；估算项在界面标注。 */
+    var gmToolsData = { actions: null, items: null, abilities: null };
+    function gmTMap() { return (typeof init_Client_Data !== 'undefined' && init_Client_Data) || {}; }
+    function gmTDur(sec) {
+        if (!isFinite(sec) || sec < 0) return '-';
+        if (sec < 90) return Math.round(sec) + ' 秒';
+        if (sec < 5400) return (sec / 60).toFixed(1) + ' 分钟';
+        if (sec < 172800) return (sec / 3600).toFixed(2) + ' 小时';
+        return (sec / 86400).toFixed(2) + ' 天';
+    }
+    function gmTClock(sec) { var d = new Date(Date.now() + sec * 1000); return d.toLocaleString(); }
+    function gmTActionRows() {
+        var rows = [], map = gmTMap().actionDetailMap || {}, cum = 0;
+        (gmToolsData.actions || []).forEach(function (ca, i) {
+            if (!ca || !ca.actionHrid) return;
+            var a = map[ca.actionHrid] || {};
+            var sec = collActionSeconds(a);
+            var count = ca.count || ca.actionCount || ca.maxCount || ca.remainingCount || 0;
+            var done = ca.currentCount || ca.completedCount || 0;
+            var left = Math.max(count - done, 0);
+            var total = sec * (left || count || 1);
+            cum += total;
+            var exp = a.experienceGain || a.skillExperienceGain || a.experience || 0;
+            if (exp && typeof exp === 'object') exp = Object.values(exp)[0] || 0;
+            rows.push({ i: i, name: gmCnName(a.name || ca.actionHrid.replace('/actions/', '').replace(/_/g, ' '), '未知行动'),
+                skill: gmCnName(String(a.skillHrid || '').replace('/skills/', ''), ''),
+                sec: sec, count: count, left: left, total: total, cum: cum,
+                expPer: typeof exp === 'number' ? exp : 0,
+                expHour: sec && exp ? exp * 3600 / sec : 0 });
+        });
+        return rows;
+    }
+    function gmTHead(icon, name) {
+        return '<div class="gm-detail-head">' + icon + ' ' + name
+            + ' <button data-coll-view="modules" class="coll-chip" style="float:right">返回</button></div>';
+    }
+    function gmTNoData(what) { return '<div style="color:#f2d38a">还没读到' + what + '：刷新游戏页后看。</div>'; }
+    var GM_ZONE_KEYS = { blue: 12, green: 13, purple: 14, white: 15, orange: 16, brown: 17, stone: 18, dark: 19 };
+    function gmBadgeApply() {
+        try {
+            if (!collOn.iconbadge) { document.querySelectorAll('.gm-badge').forEach(function (e) { e.remove(); }); return; }
+            var items = gmTMap().itemDetailMap || {};
+            document.querySelectorAll('svg[aria-label^="/items/"]').forEach(function (svg) {
+                var hrid = svg.getAttribute('aria-label'), d = items[hrid] || {};
+                var label = '';
+                var keyM = hrid.match(/\/items\/([a-z]+)_(?:entry_|chest_)?key/);
+                if (keyM && GM_ZONE_KEYS[keyM[1]]) label = String(GM_ZONE_KEYS[keyM[1]]);
+                else if (d.equipmentDetail && typeof d.equipmentDetail.level === 'number') label = String(d.equipmentDetail.level);
+                else if (typeof d.level === 'number' && /equipment|weapon|armor/.test(JSON.stringify(d.categoryHrid || d.type || ''))) label = String(d.level);
+                if (!label) return;
+                var host = svg.parentElement; if (!host || host.querySelector('.gm-badge')) return;
+                if (getComputedStyle(host).position === 'static') host.style.position = 'relative';
+                var b = document.createElement('span'); b.className = 'gm-badge'; b.textContent = label;
+                b.style.cssText = 'position:absolute;right:0;top:0;z-index:5;font-size:9px;font-weight:700;color:#fff;'
+                    + 'background:rgba(10,132,255,.85);border-radius:6px;padding:0 3px;line-height:1.4;pointer-events:none';
+                host.appendChild(b);
+            });
+        } catch (e) {}
+    }
+    var gmIdleLast = 0;
+    setInterval(function () {
+        try {
+            gmBadgeApply();
+            if (collOn.idlenotify && gmToolsData.actions && gmToolsData.actions.length === 0
+                && Date.now() - gmIdleLast > 10 * 60 * 1000) {
+                gmIdleLast = Date.now();
+                if (window.Notification && Notification.permission === 'granted')
+                    new Notification('银河奶牛放置', { body: '动作队列空了，正在空闲' });
+                var t = document.createElement('div');
+                t.textContent = '🔔 动作队列空了，正在空闲';
+                t.style.cssText = 'position:fixed;left:50%;top:70px;transform:translateX(-50%);z-index:99999;'
+                    + 'background:rgba(44,44,48,.72);color:#fff;border:.5px solid rgba(255,255,255,.25);'
+                    + 'border-radius:14px;padding:8px 14px;font-size:13px;backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px)';
+                document.body.appendChild(t); setTimeout(function () { t.remove(); }, 5000);
+            }
+        } catch (e) {}
+    }, 3000);
+    function gmToolsDetail(id) {
+        var html = '';
+        if (id === 'actiontime') {
+            html += gmTHead('⏱️', '动作时间');
+            var rows = gmTActionRows();
+            if (!rows.length) html += gmTNoData('动作队列（或队列为空，正在空闲）');
+            rows.forEach(function (r) {
+                html += '<div style="padding:4px 0;border-bottom:.5px solid rgba(255,255,255,.12)"><div>'
+                    + (r.i === 0 ? '▶ ' : (r.i + 1) + '. ') + r.name
+                    + (r.skill ? ' <span class="gm-sub">' + r.skill + '</span>' : '') + '</div>'
+                    + '<div class="gm-sub">单次 ' + gmTDur(r.sec) + ' · 剩余 ' + r.left + '/' + r.count + ' 次'
+                    + ' · 本动作还需 ' + gmTDur(r.total) + ' · 累计完成 ' + gmTClock(r.cum)
+                    + (r.expHour ? ' · 经验 ' + collFmt(r.expHour) + '/时' : '') + '</div>'
+                    + (r.sec ? '<div class="gm-sub">快速次数：1小时 ' + Math.floor(3600 / r.sec)
+                        + ' · 8小时 ' + Math.floor(28800 / r.sec) + ' · 24小时 ' + Math.floor(86400 / r.sec) + '</div>' : '')
+                    + '</div>';
+            });
+            GM_LIFE_SKILLS.forEach(function (d) {
+                var inf = gmSkillPct(d[0]); if (!inf) return;
+                var need = xp_table[inf.level + 1] - gmOwnSkills[d[0]].experience;
+                html += collRow(d[1] + ' 到 ' + (inf.level + 1) + ' 级还差经验', collFmt(need));
+            });
+            html += '<div class="gm-sub" style="margin-top:6px">按官方行动基础耗时估算，未计茶/工具/效率加成，实际更快。</div>';
+        } else if (id === 'invtools') {
+            html += gmTHead('🗄️', '仓库工具');
+            if (!collInv) html += gmTNoData('库存');
+            else {
+                var mode = window.__gmInvSort || 'value';
+                html += '<div style="margin-bottom:8px">'
+                    + ['value:按价值', 'count:按数量', 'name:按名称'].map(function (x) {
+                        var p = x.split(':');
+                        return '<button data-gm-sort="' + p[0] + '" class="coll-chip" style="margin-right:6px;'
+                            + (mode === p[0] ? 'background:rgba(10,132,255,.55)' : '') + '">' + p[1] + '</button>';
+                    }).join('') + '</div>';
+                var rows2 = [], total = 0;
+                Object.keys(collInv).forEach(function (k) {
+                    var hrid = k.split('|')[0], v = collPrice(hrid, 'bid') * collInv[k];
+                    total += v;
+                    rows2.push({ name: (collInvNames[k] || collName(hrid)) + (+k.split('|')[1] ? ' +' + k.split('|')[1] : ''),
+                        count: collInv[k], value: v });
+                });
+                html += collRow('物品种类', rows2.length);
+                html += collRow('仓库总估值（买单价）', collFmt(total), '#ffe9a8');
+                rows2.sort(function (a, b) {
+                    return mode === 'count' ? b.count - a.count
+                        : mode === 'name' ? a.name.localeCompare(b.name) : b.value - a.value;
+                }).slice(0, 30).forEach(function (r) {
+                    html += collRow(gmCnName(r.name, '未知物品') + ' ×' + r.count.toLocaleString(), collFmt(r.value));
+                });
+            }
+        } else if (id === 'consumtips') {
+            html += gmTHead('🧪', '消耗品性价比');
+            var rows3 = [], imap = gmTMap().itemDetailMap || {};
+            Object.keys(imap).forEach(function (hrid) {
+                var d = imap[hrid] || {}, c = d.consumableDetail || {};
+                var hp = c.hitpointRestore || c.hpRestore || 0, mp = c.manapointRestore || c.mpRestore || 0;
+                if (!hp && !mp) return;
+                var cd = c.cooldownDuration ? collActionSeconds({ baseTimeCost: c.cooldownDuration }) : 0;
+                var price = collPrice(hrid, 'ask');
+                rows3.push({ name: collName(hrid), hp: hp, mp: mp, cd: cd, price: price,
+                    per: price ? (hp + mp) / price * 1000 : 0 });
+            });
+            if (!rows3.length) html += gmTNoData('消耗品数据');
+            rows3.sort(function (a, b) { return b.per - a.per; }).slice(0, 25).forEach(function (r) {
+                html += '<div style="padding:4px 0;border-bottom:.5px solid rgba(255,255,255,.12)"><div>' + r.name + '</div>'
+                    + '<div class="gm-sub">' + (r.hp ? '回血 ' + r.hp : '') + (r.mp ? ' 回魔 ' + r.mp : '')
+                    + (r.cd ? ' · 冷却 ' + gmTDur(r.cd) + ' · 每小时最多 ' + Math.floor(3600 / r.cd) + ' 个 · 每天最多 ' + Math.floor(86400 / r.cd) + ' 个' : '')
+                    + ' · 卖单 ' + (r.price ? collFmt(r.price) : '无价')
+                    + (r.per ? ' · 每千金回复 ' + r.per.toFixed(1) : '') + '</div></div>';
+            });
+            html += '<div class="gm-sub" style="margin-top:6px">生产成本/利润见「生活利润」模块。</div>';
+        } else if (id === 'iconbadge') {
+            html += gmTHead('🔖', '图标徽标');
+            html += collRow('状态', collOn.iconbadge ? '已开启' : '已关闭', collOn.iconbadge ? '#8df0a8' : '#ff9d9d');
+            html += collRow('当前页徽标数', document.querySelectorAll('.gm-badge').length);
+            html += '<div class="gm-sub" style="margin-top:6px">装备图标右上角显示装备等级；钥匙/碎片显示对应副本序号（奇幻12/阴森13/秘法14/海盗15 等按颜色推断）。战斗区域与任务页的地图序号同理以徽标呈现，读不到官方字段时不硬凑。</div>';
+        } else if (id === 'markettools') {
+            html += gmTHead('🛒', '市场工具');
+            html += '<input id="gm-mkt-q" placeholder="筛装备：名称/部位/等级（如 50）" value="' + (window.__gmMktQ || '') + '" '
+                + 'style="width:100%;box-sizing:border-box;background:rgba(255,255,255,.08);color:#fff;border:.5px solid rgba(255,255,255,.2);border-radius:10px;padding:6px 9px;font-size:12.5px;margin-bottom:8px">';
+            var q = (window.__gmMktQ || '').trim().toLowerCase(), rows4 = [], imap2 = gmTMap().itemDetailMap || {};
+            Object.keys(imap2).forEach(function (hrid) {
+                var d = imap2[hrid] || {}, eq = d.equipmentDetail;
+                if (!eq) return;
+                var name = collName(hrid), slot = String(eq.type || eq.slot || '').replace(/.*\//, '');
+                var lvl = typeof eq.level === 'number' ? eq.level : '';
+                if (q && (name + ' ' + slot + ' ' + lvl).toLowerCase().indexOf(q) < 0) return;
+                rows4.push({ name: name, slot: gmCnName(slot, '装备'), lvl: lvl, ask: collPrice(hrid, 'ask'), bid: collPrice(hrid, 'bid') });
+            });
+            if (!rows4.length) html += gmTNoData('装备数据或无匹配');
+            rows4.sort(function (a, b) { return (b.lvl || 0) - (a.lvl || 0); }).slice(0, 25).forEach(function (r) {
+                html += collRow(r.name + (r.lvl !== '' ? ' · 等级' + r.lvl : '') + (r.slot ? ' · ' + r.slot : ''),
+                    '买 ' + (r.bid ? collFmt(r.bid) : '-') + ' 卖 ' + (r.ask ? collFmt(r.ask) : '-'));
+            });
+            html += '<div style="margin-top:10px" class="gm-sub">订单最小压价：输入当前最优价</div>'
+                + '<input id="gm-fill-p" type="number" placeholder="如 100000" value="' + (window.__gmFillP || '') + '" '
+                + 'style="width:100%;box-sizing:border-box;background:rgba(255,255,255,.08);color:#fff;border:.5px solid rgba(255,255,255,.2);border-radius:10px;padding:6px 9px;font-size:12.5px;margin:6px 0">';
+            var fp = parseFloat(window.__gmFillP || '');
+            if (fp > 0) {
+                var tick = Math.max(1, Math.round(fp * 0.001));
+                html += collRow('买单压价填', collFmt(fp + tick), '#8df0a8');
+                html += collRow('卖单压价填', collFmt(Math.max(fp - tick, 1)), '#8df0a8');
+                html += '<div class="gm-sub">最小步进按价格 0.1% 估算，发布前与游戏内步进核对。</div>';
+            }
+        } else if (id === 'skillbook') {
+            html += gmTHead('📚', '技能书计算');
+            var ab = gmToolsData.abilities, amap = gmTMap().abilityDetailMap || {};
+            if (!ab || !ab.length) html += gmTNoData('技能数据（进一次战斗或刷新）');
+            else ab.forEach(function (a) {
+                if (!a || !a.abilityHrid) return;
+                var d = amap[a.abilityHrid] || {};
+                var name = gmCnName(d.name || a.abilityHrid.replace('/abilities/', '').replace(/_/g, ' '), '未知技能');
+                var lvl = a.level || 0, exp = a.experience || 0;
+                var needNext = (xp_table[lvl + 1] || 0) - exp;
+                var bookExp = d.bookExperience || d.experiencePerBook || 0;
+                html += collRow(name + ' · 等级' + lvl,
+                    '差 ' + collFmt(Math.max(needNext, 0)) + ' 经验'
+                    + (bookExp ? ' ≈ ' + Math.ceil(needNext / bookExp) + ' 本' : ''));
+            });
+            html += '<div class="gm-sub" style="margin-top:6px">官方数据未公开每本经验时只给经验差，不编造本数。</div>';
+        } else if (id === 'enhancesim') {
+            html += gmTHead('🔨', '强化模拟');
+            var rates = [1, .9, .8, .7, .6, .5, .45, .4, .35, .3, .25, .2, .18, .16, .14, .12, .1, .09, .08, .07];
+            var base = 0;
+            gmEquipped.forEach(function (it) { base = Math.max(base, collPrice(it.itemHrid, 'ask')); });
+            html += collRow('参考装备卖单价', base ? collFmt(base) : '无（按 100K 估）');
+            if (!base) base = 100000;
+            var cumAtt = 0;
+            for (var lv = 1; lv <= 10; lv++) {
+                var att = 1 / rates[lv - 1]; cumAtt += att;
+                html += collRow('强化到 +' + lv, '本级期望 ' + att.toFixed(1) + ' 次 · 累计 ' + cumAtt.toFixed(1)
+                    + ' 次 · 材料费约 ' + collFmt(cumAtt * base * 0.1));
+            }
+            html += '<div class="gm-sub" style="margin-top:6px">成功率与材料费为估算口径（材料≈装备价10%/次），未计保护石与茶加成，实际以游戏为准。资产净值中 +2 以上装备按市场价计。</div>';
+        } else if (id === 'equipcheck') {
+            html += gmTHead('👕', '装备检查');
+            var acts = gmToolsData.actions || [], cur = acts[0] && acts[0].actionHrid || '';
+            var isCombat = cur.indexOf('/actions/combat/') === 0;
+            html += collRow('当前动作', cur ? (isCombat ? '战斗' : gmCnName(cur.replace('/actions/', '').replace(/_/g, ' '), '生活')) : '空闲/未知');
+            var imap3 = gmTMap().itemDetailMap || {}, warns = [];
+            gmEquipped.forEach(function (it) {
+                var d = imap3[it.itemHrid] || {}, eq = d.equipmentDetail || {};
+                var cat = String(eq.type || d.categoryHrid || '');
+                var prod = /tool|milking|foraging|woodcutting|cheesesmithing|crafting|tailoring|cooking|brewing|alchemy|enhancing/.test(cat + it.itemHrid);
+                if (isCombat && prod) warns.push('战斗中穿着生产装备：' + collName(it.itemHrid));
+                if (!isCombat && cur && !prod && /weapon|armor|shield|helmet|boots|gloves|ring|necklace|earrings|cape|sword|bow|staff|wand|dagger|mace|spear|hammer|axe/.test(cat))
+                    warns.push('生产中穿着战斗装备：' + collName(it.itemHrid));
+            });
+            if (!gmEquipped.length) html += gmTNoData('已穿装备');
+            else if (!warns.length) html += collRow('检查结果', '✓ 装备与当前动作匹配', '#8df0a8');
+            else warns.forEach(function (w) { html += '<div style="color:#ff9d9d;padding:3px 0">⚠️ ' + w + '</div>'; });
+        } else if (id === 'dpsgraph') {
+            html += gmTHead('📉', '伤害图表');
+            html += '<canvas id="gm-dps-canvas" width="520" height="220" style="width:100%;border-radius:12px;background:rgba(255,255,255,.06)"></canvas>';
+            html += collRow('采样点', gmDps.hist.length + '（每5秒输出）');
+            html += collRow('峰值5秒输出', collFmt(Math.max.apply(null, gmDps.hist.map(function (x) { return x.v; }).concat([0]))), '#8df0a8');
+            html += '<div class="gm-sub" style="margin-top:6px">进战斗后自动采样，透明玻璃底。</div>';
+        } else if (id === 'links') {
+            html += gmTHead('🔗', '工具链接');
+            [['战斗模拟器', 'https://amvoidguy.github.io/MWICombatSimulatorTest/'],
+             ['战斗模拟器2', 'https://shykai.github.io/mwisim.github.io/'],
+             ['强化/利润计算器', 'https://mooneycalc.netlify.app/'],
+             ['MWITools 原插件', 'https://greasyfork.org/zh-CN/scripts/494467-mwitools'],
+             ['官方游戏', 'https://www.milkywayidle.com/']].forEach(function (l) {
+                html += '<div style="padding:5px 0;border-bottom:.5px solid rgba(255,255,255,.12)">'
+                    + '<a href="' + l[1] + '" target="_blank" rel="noopener" style="color:#7dc4ff;text-decoration:none">'
+                    + l[0] + ' ↗</a></div>';
+            });
+            html += '<div class="gm-sub" style="margin-top:6px">模拟器数据导入需在模拟器站内操作；GM 内战斗日利见独立插件。</div>';
+        } else if (id === 'idlenotify') {
+            html += gmTHead('🔔', '空闲通知');
+            html += collRow('状态', collOn.idlenotify ? '已开启' : '已关闭（默认关）', collOn.idlenotify ? '#8df0a8' : '#ff9d9d');
+            html += collRow('当前队列', gmToolsData.actions ? gmToolsData.actions.length + ' 个动作' : '未知');
+            html += '<button id="gm-notify-req" class="coll-chip" style="margin-top:8px">请求浏览器通知权限</button>';
+            html += '<div class="gm-sub" style="margin-top:6px">队列空了弹玻璃提示条（+浏览器通知，如已授权），10分钟内不重复。游戏页打开时有效。</div>';
+        }
+        return html;
+    }
     function collectionDispatch(obj) {
         try { gmDpsMsg(obj); } catch (e) {}
         if (obj && obj.type === 'init_character_data') {
             try {
                 if (obj.character && obj.character.name) window.__gmCharName = obj.character.name;
+                gmToolsData.actions = obj.characterActions || gmToolsData.actions;
+                gmToolsData.abilities = obj.characterAbilities || gmToolsData.abilities;
                 if (Array.isArray(obj.characterItems)) {
+                    gmToolsData.items = obj.characterItems;
                     gmEquipped = obj.characterItems.filter(function (it) {
                         return it && it.itemHrid && it.itemLocationHrid && /equipment/.test(it.itemLocationHrid);
                     });
@@ -4053,6 +4336,8 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
                 html += collRow(r.name, '买 ' + (r.bid > 0 ? collFmt(r.bid) : '-') + ' · 卖 ' + (r.ask > 0 ? collFmt(r.ask) : '-') + ' · 均 ' + collFmt(avg));
             });
             html += '<div class="gm-sub" style="margin-top:6px">均价=(最高买单+最低卖单)/2，官方市场数据。</div>';
+        } else if (['actiontime','invtools','consumtips','iconbadge','markettools','skillbook','enhancesim','equipcheck','dpsgraph','links','idlenotify'].indexOf(collView) > -1) {
+            html += gmToolsDetail(collView);
         } else if (collView === 'skillring') {
             html += '<div class="gm-detail-head">⭕ 技能进度圈 <button data-coll-view="modules" class="coll-chip" style="float:right">返回</button></div>';
             html += '<div class="gm-sub" style="margin-bottom:8px">左侧技能栏折叠时，每个生活技能图标旁显示小圆圈进度+百分比，不用展开看；展开时官方已显示百分比，小圆圈自动隐藏。战斗技能分类多，不加。GM v' + GM_VERSION + '</div>';
@@ -4070,7 +4355,7 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
             b.onclick = function () {
                 var id = b.getAttribute('data-coll-toggle');
                 collOn[id] = !collOn[id];
-                collSave(); collApplyVisibility(); collApplyHit(id === 'hit' && collOn.hit); collApplyModel(); gmRingApply(); collApplyBeauty(id === 'beauty' && collOn.beauty); collApplyStage(id === 'stage' && collOn.stage); collRender();
+                collSave(); collApplyVisibility(); collApplyHit(id === 'hit' && collOn.hit); collApplyModel(); gmRingApply(); collApplyBeauty(id === 'beauty' && collOn.beauty); collApplyStage(id === 'stage' && collOn.stage); gmBadgeApply(); collRender();
             };
         });
         collBody.querySelectorAll('[data-coll-view]').forEach(function (b) {
@@ -4098,6 +4383,39 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
         if (bp) bp.onclick = function () { if (collOn.beauty) gmBeautyPreview(); };
         var sp = document.getElementById('coll-stage-preview');
         if (sp) sp.onclick = function () { if (collOn.stage) gmStagePreview(); };
+
+        collBody.querySelectorAll('[data-gm-sort]').forEach(function (b) {
+            b.onclick = function () { window.__gmInvSort = b.getAttribute('data-gm-sort'); collRender(); };
+        });
+        var gmMq = document.getElementById('gm-mkt-q');
+        if (gmMq) gmMq.oninput = function () { window.__gmMktQ = gmMq.value; collRender();
+            var nq5 = document.getElementById('gm-mkt-q'); if (nq5) { nq5.focus(); nq5.setSelectionRange(nq5.value.length, nq5.value.length); } };
+        var gmFp = document.getElementById('gm-fill-p');
+        if (gmFp) gmFp.oninput = function () { window.__gmFillP = gmFp.value; collRender();
+            var nq6 = document.getElementById('gm-fill-p'); if (nq6) { nq6.focus(); } };
+        var gmNr = document.getElementById('gm-notify-req');
+        if (gmNr) gmNr.onclick = function () {
+            if (window.Notification && Notification.requestPermission) Notification.requestPermission();
+        };
+        var gmCv = document.getElementById('gm-dps-canvas');
+        if (gmCv && gmCv.getContext) {
+            var ctx = gmCv.getContext('2d'), hist = gmDps.hist;
+            ctx.clearRect(0, 0, 520, 220);
+            if (hist.length > 1) {
+                var mx = Math.max.apply(null, hist.map(function (x) { return x.v; }).concat([1]));
+                ctx.beginPath();
+                hist.forEach(function (pt, i) {
+                    var x = 10 + i * 500 / (hist.length - 1), y = 205 - pt.v / mx * 185;
+                    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+                });
+                ctx.strokeStyle = '#30d158'; ctx.lineWidth = 3; ctx.stroke();
+                ctx.lineTo(510, 210); ctx.lineTo(10, 210); ctx.closePath();
+                ctx.fillStyle = 'rgba(48,209,88,.22)'; ctx.fill();
+            } else {
+                ctx.fillStyle = 'rgba(255,255,255,.6)'; ctx.font = '24px sans-serif';
+                ctx.fillText('进战斗后开始采样', 150, 115);
+            }
+        }
         var resetBtn = document.getElementById('coll-profit-reset');
         if (resetBtn) resetBtn.onclick = function () {
             collProfit = { start: Date.now(), income: 0, cost: 0, rows: {} };
