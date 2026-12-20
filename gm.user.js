@@ -2,7 +2,7 @@
 // @name         [银河奶牛]GM
 // @name:en      Milky Way Idle GM
 // @namespace    http://tampermonkey.net/
-// @version      2.30.1-gm
+// @version      2.31.0-gm
 // @updateURL    https://raw.githubusercontent.com/z8bc/mwi-plugins/main/gm.user.js
 // @downloadURL  https://raw.githubusercontent.com/z8bc/mwi-plugins/main/gm.user.js
 // @description  GM：分赃/出警/升级（食用工具）+利润/资产/生活等模块，全中文界面，官方 UI 风紧凑界面，分赃/出警/升级为官方同款 tab 钉在交战旁，每模块可单独开关，Safari/Addons 兼容
@@ -62,6 +62,7 @@
                     message.indexOf('"battle_updated"') <= -1 &&
                     message.indexOf('"init_character_data"') <= -1 &&
                     message.indexOf('"character_items_updated"') <= -1 &&
+                    message.indexOf('"items_updated"') <= -1 &&
                     message.indexOf('"character_skills_updated"') <= -1 &&
                     message.indexOf('"skills_updated"') <= -1 &&
                     message.indexOf('"action_completed"') <= -1) return;
@@ -108,6 +109,7 @@
                             (message.indexOf('"new_battle"') > -1 ||
                              message.indexOf('"battle_updated"') > -1 ||
                              message.indexOf('"init_character_data"') > -1 ||
+                             message.indexOf('"items_updated"') > -1 ||
                              message.indexOf('"character_skills_updated"') > -1 ||
                              message.indexOf('"skills_updated"') > -1 ||
                              message.indexOf('"action_completed"') > -1)) {
@@ -1562,14 +1564,14 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
        各模块按开关决定是否处理；市场价复用原版 marketData 一份。
        模块：分赃/出警/升级（食用工具原版）+ 利润预测/资产净值（自研）。
        界面简洁：右下角小按钮 + 开关面板。 */
-    var GM_VERSION = '2.30.1';
+    var GM_VERSION = '2.31.0';
     var COLL_MODULES = [
         { id: 'loot',    name: '分赃',     desc: '掉落/期望日入（食用工具）' },
         { id: 'food',    name: '出警',     desc: '食物剩余/消耗（食用工具）' },
         { id: 'levelup', name: '升级',     desc: '战斗技能升级时间' },
         { id: 'profit',  name: '利润预测', desc: '日入/消耗/净利润（税4%）' },
         { id: 'worth',   name: '资产净值', desc: '库存按市场价估值' },
-        { id: 'trend',   name: '资产走势', desc: '净值快照与涨跌' },
+        { id: 'trend',   name: '日利·资产走势', desc: '每日新赚/亏·净值日变化·顶栏显示' },
         { id: 'chest',   name: '开箱记录', desc: '开箱次数与产出估值' },
         { id: 'lifeprofit', name: '生活利润', desc: '各生活行动时均利润(估算)' },
         { id: 'skillring', name: '技能进度圈', desc: '折叠侧栏进度圈+等级+精准百分比' },
@@ -1637,6 +1639,118 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
         try {
             localStorage.setItem('mwi_collection_trend', JSON.stringify(collTrend.slice(-200)));
             localStorage.setItem('mwi_collection_chest', JSON.stringify(collChest));
+        } catch (e) {}
+    }
+
+    /* ===== 日利（MWITools 每日盈亏）：净值日变化，跨天结算 ===== */
+    var gmDaily = { days: {} };
+    try { gmDaily = JSON.parse(localStorage.getItem('gm_daily_worth_v1') || '{"days":{}}'); } catch (e) {}
+    if (!gmDaily.days) gmDaily.days = {};
+    var gmDailyLastSave = 0;
+    function gmDayKey(t) {
+        var d = new Date(t || Date.now());
+        return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
+    }
+    var gmMktValues = null, gmMktValuesT = 0;
+    function gmOfficialValues() {
+        if (gmMktValues && Date.now() - gmMktValuesT < 10 * 60 * 1000) return gmMktValues;
+        try {
+            var raw = localStorage.getItem('marketItemValues');
+            if (raw && typeof LZString !== 'undefined') {
+                var obj = JSON.parse(LZString.decompressFromUTF16(raw));
+                if (obj && obj.marketItemValues) { gmMktValues = obj.marketItemValues; gmMktValuesT = Date.now(); return gmMktValues; }
+            }
+        } catch (e) {}
+        return gmMktValues;
+    }
+    /* 净值估值：官方 marketItemValues（按强化等级）优先，缺失回退买单价；无价物品计数不编造 */
+    function gmNetWorth2(inv) {
+        var vals = gmOfficialValues(), total = 0, unpriced = 0, usedOfficial = 0;
+        Object.keys(inv).forEach(function (k) {
+            var parts = k.split('|'), hrid = parts[0], enh = +parts[1] || 0, cnt = inv[k];
+            if (!cnt) return;
+            if (hrid === '/items/coin') { total += cnt; return; }
+            var v = 0;
+            if (vals && Array.isArray(vals[hrid]) && vals[hrid][enh] > 0) { v = vals[hrid][enh]; usedOfficial++; }
+            else v = collPrice(hrid, 'bid');
+            if (v > 0) total += v * cnt; else unpriced++;
+        });
+        return { v: total, unpriced: unpriced, basis: usedOfficial ? '官方估值' : '买单价' };
+    }
+    function gmDailySave(force) {
+        if (!force && Date.now() - gmDailyLastSave < 5000) return;
+        gmDailyLastSave = Date.now();
+        try {
+            var keys = Object.keys(gmDaily.days).sort();
+            while (keys.length > 60) { delete gmDaily.days[keys.shift()]; }
+            localStorage.setItem('gm_daily_worth_v1', JSON.stringify(gmDaily));
+        } catch (e) {}
+        try { if (typeof GM_setValue === 'function') GM_setValue('gm_daily_worth_v1', JSON.stringify(gmDaily)); } catch (e) {}
+    }
+    try {
+        document.addEventListener('visibilitychange', function () { if (document.hidden) gmDailySave(true); });
+        window.addEventListener('pagehide', function () { gmDailySave(true); });
+    } catch (e) {}
+    function gmDailyRecord(inv) {
+        try {
+            var nw = gmNetWorth2(inv);
+            if (!(nw.v > 0)) return null;
+            var today = gmDayKey(), now = Date.now();
+            var rec = gmDaily.days[today];
+            if (!rec) {
+                var keys = Object.keys(gmDaily.days).sort();
+                var prev = keys.length ? gmDaily.days[keys[keys.length - 1]] : null;
+                if (prev && prev.end === undefined) prev.end = prev.last;
+                var usePrev = prev && prev.basis === nw.basis && prev.end > 0;
+                rec = { start: usePrev ? prev.end : nw.v, startT: now, startFromPrev: !!usePrev,
+                        last: nw.v, lastT: now, basis: nw.basis, unpriced: nw.unpriced };
+                gmDaily.days[today] = rec;
+                gmDailySave(true);
+            } else {
+                if (rec.basis !== nw.basis) { rec.start = nw.v; rec.startT = now; rec.startFromPrev = false; rec.basis = nw.basis; }
+                rec.last = nw.v; rec.lastT = now; rec.unpriced = nw.unpriced;
+                gmDailySave(false);
+            }
+            gmDailyPill();
+            return rec;
+        } catch (e) { return null; }
+    }
+    function gmDailyToday() {
+        var rec = gmDaily.days[gmDayKey()];
+        if (!rec) return null;
+        return { rec: rec, delta: rec.last - rec.start,
+                 pct: rec.start > 0 ? (rec.last - rec.start) / rec.start * 100 : 0 };
+    }
+    function gmDailyPill() {
+        try {
+            var pill = document.getElementById('gm-daily-pill');
+            if (!collOn.trend) { if (pill) pill.remove(); return; }
+            var d = gmDailyToday();
+            if (!d) return;
+            if (!pill) {
+                pill = document.createElement('span');
+                pill.id = 'gm-daily-pill';
+                pill.style.cssText = 'display:inline-flex;align-items:center;gap:4px;margin-left:8px;padding:1px 9px;line-height:1.7;border-radius:999px;'
+                    + 'font-size:11.5px;font-weight:700;color:#fff;background:rgba(28,30,38,.55);'
+                    + 'border:.5px solid rgba(255,255,255,.25);backdrop-filter:blur(14px) saturate(1.5);'
+                    + '-webkit-backdrop-filter:blur(14px) saturate(1.5);vertical-align:middle;white-space:nowrap';
+            }
+            var up = d.delta >= 0;
+            pill.innerHTML = '今日 <span style="color:' + (up ? '#ff5c5c' : '#2ee68c') + '">'
+                + (up ? '+' : '') + collFmt(d.delta) + '</span>';
+            pill.title = '今日新' + (up ? '赚' : '亏') + ' ' + collFmt(Math.abs(d.delta))
+                + '（净值 ' + collFmt(d.rec.start) + ' → ' + collFmt(d.rec.last) + '，' + d.rec.basis + '）';
+            var anchor = document.querySelector('[class*="Header_totalLevel"]')
+                || document.querySelector('[class*="Header_name"]');
+            if (anchor && anchor.parentNode) {
+                if (pill.parentNode !== anchor.parentNode || pill.previousSibling !== anchor)
+                    anchor.parentNode.insertBefore(pill, anchor.nextSibling);
+                pill.style.position = ''; pill.style.left = ''; pill.style.top = ''; pill.style.zIndex = '';
+            } else if (document.body) {
+                if (pill.parentNode !== document.body) document.body.appendChild(pill);
+                pill.style.position = 'fixed'; pill.style.left = '50%'; pill.style.top = 'calc(env(safe-area-inset-top,0px) + 6px)';
+                pill.style.transform = 'translateX(-50%)'; pill.style.zIndex = '99998'; pill.style.marginLeft = '0';
+            }
         } catch (e) {}
     }
     function collNetWorth(inv) {
@@ -4070,14 +4184,22 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
         if (obj.type === 'init_character_data') {
             if (Array.isArray(obj.characterItems)) items = obj.characterItems;
         }
+        else if (obj.type === 'items_updated' && Array.isArray(obj.endCharacterItems)) items = obj.endCharacterItems;
         else if (obj.type === 'character_items_updated' && Array.isArray(obj.characterItems)) items = obj.characterItems;
         if (!items) return;
-        var now = {};
+        /* 全量 init 建表；items_updated 增量按 位置::物品::强化 绝对数量合并（同牛牛动起来 setItems 口径） */
+        if (obj.type === 'init_character_data') window.__gmInvFull = {};
+        var full = window.__gmInvFull || (window.__gmInvFull = {});
         items.forEach(function (it) {
             if (!it || !it.itemHrid) return;
-            var k = it.itemHrid + '|' + (it.enhancementLevel || 0);
-            now[k] = (now[k] || 0) + (it.count || 0);
-            collInvNames[k] = collName(it.itemHrid);
+            full[(it.itemLocationHrid || '') + '::' + it.itemHrid + '::' + (it.enhancementLevel || 0)] = it.count || 0;
+        });
+        var now = {};
+        Object.keys(full).forEach(function (fk) {
+            var cnt = full[fk]; if (!cnt) return;
+            var pp = fk.split('::'), k = pp[1] + '|' + pp[2];
+            now[k] = (now[k] || 0) + cnt;
+            collInvNames[k] = collName(pp[1]);
         });
         if (collInv && (collOn.profit || collOn.chest)) {
             var keys = {};
@@ -4132,11 +4254,12 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
         if (obj.type === 'init_character_data' && collOn.offline && !collOffline) collOfflineDiff(now);
         collInv = now;
         if (collOn.offline) collSaveSnapshot(now);
-        // 资产走势快照（最多10分钟一条，保留7天）
+        // 日利记录（每次库存变化）+ 资产走势快照（最多10分钟一条，保留7天）
         if (collOn.trend) {
+            gmDailyRecord(now);
             var lastSnap = collTrend[collTrend.length - 1];
             if (!lastSnap || Date.now() - lastSnap.t > 10 * 60 * 1000) {
-                collTrend.push({ t: Date.now(), v: collNetWorth(now) });
+                collTrend.push({ t: Date.now(), v: gmNetWorth2(now).v });
                 collTrend = collTrend.filter(function (x) { return Date.now() - x.t < 7 * 24 * 3600 * 1000; });
                 collSaveBatch2();
             }
@@ -4210,24 +4333,27 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
                 });
             }
         } else if (id === 'trend') {
-            html += '<div style="font-weight:700;margin-bottom:6px">资产走势</div>';
-            if (collTrend.length < 2) html += '<div style="color:#f2d38a">快照积累中（每10分钟一条），过会儿再看。</div>';
+            html += '<div class="gm-detail-head">📊 日利·资产走势</div>';
+            var dd = gmDailyToday();
+            if (!dd) html += '<div style="color:#f2d38a">还没读到库存净值：刷新游戏页后开始记录今日盈亏。</div>';
             else {
-                var cur = collTrend[collTrend.length - 1].v;
-                var ago = function (ms) {
-                    var target = Date.now() - ms, best = collTrend[0];
-                    collTrend.forEach(function (x) { if (x.t <= target) best = x; });
-                    return best.v;
-                };
-                var d24 = cur - ago(24 * 3600 * 1000), d7 = cur - collTrend[0].v;
-                html += collRow('当前净值', collFmt(cur), '#ffe9a8');
-                html += collRow('近24小时', (d24 >= 0 ? '+' : '') + collFmt(d24), d24 >= 0 ? '#8df0a8' : '#ff9d9d');
-                html += collRow('记录期内', (d7 >= 0 ? '+' : '') + collFmt(d7), d7 >= 0 ? '#8df0a8' : '#ff9d9d');
-                html += '<div style="color:rgba(205,216,255,.62);font-size:11px;margin-top:6px">共 ' + collTrend.length + ' 个快照，保留7天。</div>';
-                collTrend.slice(-8).reverse().forEach(function (x) {
-                    html += collRow(new Date(x.t).toLocaleString(), collFmt(x.v));
-                });
+                var up = dd.delta >= 0, col = up ? '#ff5c5c' : '#2ee68c';
+                html += '<div style="text-align:center;margin:6px 0"><div style="color:rgba(205,216,255,.62);font-size:11px">今日新' + (up ? '赚' : '亏') + '（净值日变化）</div>'
+                    + '<div style="font-size:20px;font-weight:800;color:' + col + '">' + (up ? '+' : '') + collFmt(dd.delta) + '</div>'
+                    + '<div style="color:rgba(205,216,255,.62);font-size:11px">' + (up ? '+' : '') + dd.pct.toFixed(2) + '% · 净值 '
+                    + collFmt(dd.rec.start) + ' → ' + collFmt(dd.rec.last) + '（' + dd.rec.basis + (dd.rec.unpriced ? '，' + dd.rec.unpriced + ' 种无价未计' : '') + '）</div></div>';
+                if (!dd.rec.startFromPrev) html += '<div style="color:#f2d38a;font-size:11px">今日基准为首次记录时净值（无昨日结算），明天起按昨日收盘算。</div>';
             }
+            var dkeys = Object.keys(gmDaily.days).sort().reverse().slice(0, 8);
+            dkeys.forEach(function (k) {
+                var r = gmDaily.days[k], end = (r.end !== undefined ? r.end : r.last), dl = end - r.start;
+                html += collRow(k + (k === gmDayKey() ? '（今日）' : ''), (dl >= 0 ? '+' : '') + collFmt(dl), dl >= 0 ? '#ff5c5c' : '#2ee68c');
+            });
+            if (collTrend.length >= 2) {
+                var cur = collTrend[collTrend.length - 1].v;
+                html += collRow('当前净值', collFmt(cur), '#ffe9a8');
+            }
+            html += '<div class="gm-sub" style="margin-top:6px">口径：库存+装备+金币按官方估值（按强化等级）计，跨天以昨日最后净值为基准结算，保存 60 天。顶栏「今日」药丸红涨绿跌。</div>';
         } else if (id === 'chest') {
             html += '<div style="font-weight:700;margin-bottom:6px">开箱记录</div>';
             html += collRow('累计开箱', collChest.total);
@@ -4576,6 +4702,7 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
         }catch(e){} }
     }
     function gmInplaceApply(force){
+        try{ gmDailyPill(); }catch(e){}
         Object.keys(GM_INPLACE).forEach(function(id){
             try{
                 var card=gmInplaceCards[id];
