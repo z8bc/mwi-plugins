@@ -2,7 +2,7 @@
 // @name         [银河奶牛]战斗日利
 // @name:en      Milky Way Idle Combat Daily Profit
 // @namespace    http://tampermonkey.net/
-// @version      1.0.0
+// @version      1.1.0
 // @description  按当前装备/技能/消耗品自动模拟各战斗区域「战斗日利」：净利/天（24h）大字 + 净利/时 + ±区间，区域列表小标签、弹窗紧凑明细、日利排行面板，固定种子同装备结果不变，全中文，官方深蓝小 UI，Safari/Addons 兼容
 // @author       Muse
 // @license      MIT
@@ -17,7 +17,7 @@
 // ==/UserScript==
 
 /*
- * 战斗日利 v1.0.0 —— 独立插件（与「战斗利润预测」可同时装，互不干扰）。
+ * 战斗日利 v1.1.0 —— 独立插件（与「战斗利润预测」可同时装，互不干扰）。
  *
  * 模拟引擎公式移植/参考自 azhu949/MWICombatSimulator（MIT License，
  * https://github.com/azhu949/MWICombatSimulator ，fork 自
@@ -31,7 +31,11 @@
  * BOSS 周期、地下城逐波+通关宝箱期望+门票成本、死亡 150 秒复活、
  * 掉落期望（普通掉率难度缩放+掉率倍率、稀有掉率×稀有发现、数量倍率）。
  * 游戏数据来自官方 initClientData 与官方 marketplace.json，自动获取无需手填。
- * 掉落收入按收购价扣 4% 税（金币免税），消耗/门票按出售价。
+ * v1.1.0 对照 mwisim.org 最新设置补齐：房屋/公会神龛/成就/社区/通行证/个人
+ * 永久增益自动读取（init_character_data 的 *ActionTypeBuffsMap 战斗项，
+ * 缺失时按等级+静态表防御式推导）、价格口径切换（保守/收购/出售/均价）、
+ * 税率可调、模拟精度段数、利润下限/上限（价差）、空蓝占比、队伍人数标注、
+ * 地下城门票仅通关计入（对齐 mwisim 修正）。默认口径不变：掉落收购价扣税、消耗出售价。
  * 固定种子 mulberry32：种子由装备/技能/消耗品+区域+难度派生，
  * 同装备同区域每次结果完全一致；多段模拟给出 ±标准差区间。
  * 主指标「日利」= 净利/时 × 24（假设 24 小时连续挂机）。
@@ -41,19 +45,27 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
 
 (function () {
 'use strict';
-var VERSION = '1.0.0';
+var VERSION = '1.1.0';
 if (window.__mwiDailyInstalled) return;
 window.__mwiDailyInstalled = true;
 
 /* ============ 提前监听：document-start 缓存 + 页面注入 + 同环境兜底 ============ */
+var WATCH_TYPES = ['"new_battle"', '"init_character_data"', '"house_rooms_updated"',
+    '"guild_buffs_updated"', '"achievement_buffs_updated"', '"community_buffs_updated"',
+    '"moo_pass_buffs_updated"', '"personal_buffs_updated"', '"party_updated"',
+    '"achievements_updated"'];
+function watchedMessage(message) {
+    for (var i = 0; i < WATCH_TYPES.length; i++)
+        if (message.indexOf(WATCH_TYPES[i]) > -1) return true;
+    return false;
+}
 var earlyQueue = [];
 var handleMessage = null;
 var seenHash = {};
 function feed(message) {
     try {
         if (typeof message !== 'string') return;
-        if (message.indexOf('"new_battle"') <= -1 &&
-            message.indexOf('"init_character_data"') <= -1) return;
+        if (!watchedMessage(message)) return;
         var h = 5381;
         for (var i = 0; i < message.length; i++) h = ((h << 5) + h + message.charCodeAt(i)) | 0;
         var now = Date.now();
@@ -86,8 +98,7 @@ function pageHook() {
             try { Object.defineProperty(this, 'data', { value: message }); } catch (e) {}
             try {
                 if (typeof message === 'string' &&
-                    (message.indexOf('"new_battle"') > -1 ||
-                     message.indexOf('"init_character_data"') > -1)) {
+                    /"(new_battle|init_character_data|house_rooms_updated|guild_buffs_updated|achievement_buffs_updated|community_buffs_updated|moo_pass_buffs_updated|personal_buffs_updated|party_updated|achievements_updated)"/.test(message)) {
                     window.postMessage({ __mwiDailyBridge: 1, message: message }, window.location.origin);
                 }
             } catch (e) {}
@@ -140,6 +151,21 @@ var simTier = 0;
 var enabled = true;
 try { simTier = parseInt(localStorage.getItem('mwi_daily_tier') || '0', 10) || 0; } catch (e) {}
 try { enabled = localStorage.getItem('mwi_daily_enabled') !== '0'; } catch (e) {}
+/* 口径设置（面板可调，本地保存）：价格 conservative=收入收购/成本出售（默认，同 mwisim 利润下限口径）
+ * bid=全收购价 ask=全出售价 mid=均价；税率默认 4%；精度 fast/standard/fine 决定段数 */
+var priceMode = 'conservative', taxRate = 0.04, precision = 'standard';
+try {
+    var _pm = localStorage.getItem('mwi_daily_price_mode');
+    if (['conservative', 'bid', 'ask', 'mid'].indexOf(_pm) > -1) priceMode = _pm;
+    var _tx = parseFloat(localStorage.getItem('mwi_daily_tax'));
+    if (isFinite(_tx) && _tx >= 0 && _tx <= 0.2) taxRate = _tx;
+    var _pr = localStorage.getItem('mwi_daily_precision');
+    if (['fast', 'standard', 'fine'].indexOf(_pr) > -1) precision = _pr;
+} catch (e) {}
+var permBuffs = [];        // 永久增益 [{uniqueHrid,typeHrid,ratioBoost,flatBoost,source}]
+var permSourceCounts = {}; // 来源 -> 项数
+var permSeen = false;      // 是否读到过永久增益数据（区分「没有」与「还没读到」）
+var partySize = 1;         // 检测到的队伍人数（仅标注，模拟仍单人）
 var status = { data: false, player: false, market: false, zones: 0 };
 
 function num(v, def) { return (typeof v === 'number' && isFinite(v)) ? v : (def || 0); }
@@ -305,9 +331,19 @@ function price(hrid, side) { // 官方 json：a=最低要价(ask)，b=最高出�
         if (m) e = m['0'] || m[0] || m;
     }
     if (!e) return 0;
-    var v = side === 'ask' ? (e.a !== undefined ? e.a : e.ask) : (e.b !== undefined ? e.b : e.bid);
-    if (!v || v < 0) v = side === 'ask' ? (e.b !== undefined ? e.b : e.bid) : (e.a !== undefined ? e.a : e.ask);
+    var ask = (e.a !== undefined ? e.a : e.ask), bid = (e.b !== undefined ? e.b : e.bid);
+    if (!(ask > 0)) ask = bid;
+    if (!(bid > 0)) bid = ask;
+    if (!(ask > 0) && !(bid > 0)) return 0;
+    if (side === 'mid') return ((ask > 0 ? ask : bid) + (bid > 0 ? bid : ask)) / 2;
+    var v = side === 'ask' ? ask : bid;
     return v && v > 0 ? v : 0;
+}
+function incomeSide() { return priceMode === 'ask' ? 'ask' : priceMode === 'mid' ? 'mid' : 'bid'; }
+function costSide() { return priceMode === 'bid' ? 'bid' : priceMode === 'mid' ? 'mid' : 'ask'; }
+function priceModeText() {
+    return priceMode === 'bid' ? '全收购价' : priceMode === 'ask' ? '全出售价'
+        : priceMode === 'mid' ? '均价' : '保守（收入收购/成本出售）';
 }
 
 /* ============ 固定种子随机（mulberry32） ============ */
@@ -342,6 +378,9 @@ function playerSeedKey() {
         return c.itemHrid + (c.triggers ? JSON.stringify(c.triggers) : '');
     }).sort().join(',');
     parts += '|装备:' + (playerSnap.equipmentHrids || []).slice().sort().join(',');
+    if (permBuffs.length) parts += '|永久:' + permBuffs.map(function (b) {
+        return b.uniqueHrid + ':' + Math.round(b.ratioBoost * 1e5) + ':' + Math.round(b.flatBoost * 1e5);
+    }).sort().join(',');
     return parts;
 }
 function zoneSeed(zone, tier) { return hashStr(playerSeedKey() + '#' + zone.hrid + '#' + tier); }
@@ -438,8 +477,142 @@ function normTriggers(list) {
     });
     return out.length ? out : null;
 }
+
+/* ============ 永久增益自动读取（房屋/公会/成就/社区/通行证/个人） ============
+ * 首选：服务端已按等级算好的 *ActionTypeBuffsMap['/action_types/combat']（官方前端同字段）。
+ * 装备/消耗品增益不取：装备已含在 combatStats、消耗品在模拟内触发，取了会重复计。
+ * 缺失时防御式推导：characterHouseRoomMap/characterGuildBuffMap 等级 + 静态表模板
+ * （ratioBoost+(level-1)*ratioBoostLevelBonus，同模拟器 Buff 构造），成就按 tier 全解锁。 */
+var PERM_SOURCES = [
+    ['houseActionTypeBuffsMap', '房屋'], ['guildActionTypeBuffsMap', '公会'],
+    ['achievementActionTypeBuffsMap', '成就'], ['communityActionTypeBuffsMap', '社区'],
+    ['mooPassActionTypeBuffsMap', '通行证'], ['personalActionTypeBuffsMap', '个人']
+];
+function normPermBuff(b, source) {
+    if (!b || !b.typeHrid) return null;
+    var ratio = num(b.ratioBoost), flat = num(b.flatBoost);
+    if (!ratio && !flat) return null;
+    return { uniqueHrid: String(b.uniqueHrid || (source + ':' + b.typeHrid)),
+        typeHrid: String(b.typeHrid), ratioBoost: ratio, flatBoost: flat, source: source };
+}
+function combatBuffList(map) {
+    if (!map || typeof map !== 'object') return null;
+    if (Array.isArray(map)) return map;
+    var keys = ['/action_types/combat', 'combat'];
+    for (var i = 0; i < keys.length; i++)
+        if (Array.isArray(map[keys[i]])) return map[keys[i]];
+    var ks = Object.keys(map);
+    for (var j = 0; j < ks.length; j++)
+        if (ks[j].indexOf('combat') > -1 && Array.isArray(map[ks[j]])) return map[ks[j]];
+    return null;
+}
+function scaledBuff(tpl, level, source) {
+    if (!tpl) return null;
+    var lv = Math.max(1, num(level, 1));
+    return normPermBuff({ uniqueHrid: tpl.uniqueHrid, typeHrid: tpl.typeHrid,
+        ratioBoost: num(tpl.ratioBoost) + (lv - 1) * num(tpl.ratioBoostLevelBonus),
+        flatBoost: num(tpl.flatBoost) + (lv - 1) * num(tpl.flatBoostLevelBonus) }, source);
+}
+function derivePermBuffs(obj) {
+    // 仅在 ActionTypeBuffsMap 完全缺失时用；任一环节对不上就跳过，绝不猜数值
+    var out = [];
+    if (!clientData) return out;
+    try {
+        var rooms = obj.characterHouseRoomMap || {}, roomMap = clientData.houseRoomDetailMap || {};
+        Object.keys(rooms).forEach(function (hrid) {
+            var lv = num(rooms[hrid] && rooms[hrid].level), det = roomMap[hrid];
+            if (!lv || !det) return;
+            (det.actionBuffs || []).concat(det.globalBuffs || []).forEach(function (tpl) {
+                var b = scaledBuff(tpl, lv, '房屋'); if (b) out.push(b);
+            });
+        });
+        var guilds = obj.characterGuildBuffMap || {}, guildMap = clientData.guildBuffDetailMap || {};
+        Object.keys(guilds).forEach(function (hrid) {
+            var g = guilds[hrid], lv = num(g && (g.level !== undefined ? g.level : g));
+            var det = guildMap[hrid];
+            if (!lv || !det || det.isCombat !== true) return;
+            (det.buffs || []).forEach(function (tpl) {
+                var b = scaledBuff(tpl, lv, '公会'); if (b) out.push(b);
+            });
+        });
+        var done = {};
+        (obj.characterAchievements || []).forEach(function (a) {
+            if (a && a.achievementHrid && a.isCompleted) done[a.achievementHrid] = 1;
+        });
+        var achMap = clientData.achievementDetailMap || {}, tierMap = clientData.achievementTierDetailMap || {};
+        Object.keys(tierMap).forEach(function (th) {
+            var tier = tierMap[th], all = true, any = false;
+            Object.keys(achMap).forEach(function (ah) {
+                if (achMap[ah] && achMap[ah].tierHrid === th) { any = true; if (!done[ah]) all = false; }
+            });
+            if (any && all && tier && tier.buff) {
+                var b = scaledBuff(tier.buff, 1, '成就'); if (b) out.push(b);
+            }
+        });
+    } catch (e) {}
+    return out;
+}
+function updatePermBuffs(obj, partial) {
+    // partial=true 时只替换本次消息携带的来源，其余保留
+    try {
+        var bySource = {};
+        if (partial) permBuffs.forEach(function (b) {
+            (bySource[b.source] = bySource[b.source] || []).push(b);
+        });
+        var gotAny = false;
+        PERM_SOURCES.forEach(function (pair) {
+            if (!(pair[0] in obj)) return;
+            gotAny = true;
+            var list = combatBuffList(obj[pair[0]]) || [];
+            bySource[pair[1]] = list.map(function (b) { return normPermBuff(b, pair[1]); }).filter(Boolean);
+        });
+        if (!gotAny && !partial) {
+            var derived = derivePermBuffs(obj);
+            derived.forEach(function (b) { (bySource[b.source] = bySource[b.source] || []).push(b); });
+            if (derived.length) gotAny = true;
+        }
+        if (!gotAny && partial) return;
+        var next = [], counts = {};
+        Object.keys(bySource).forEach(function (src) {
+            bySource[src].forEach(function (b) { next.push(b); counts[src] = (counts[src] || 0) + 1; });
+        });
+        // 同 uniqueHrid 去重（后到覆盖，与 addBuff 语义一致）
+        var seen = {}, dedup = [];
+        for (var i = next.length - 1; i >= 0; i--) {
+            if (seen[next[i].uniqueHrid]) continue;
+            seen[next[i].uniqueHrid] = 1; dedup.unshift(next[i]);
+        }
+        permBuffs = dedup; permSourceCounts = counts; permSeen = true;
+        simCache = {};
+    } catch (e) {}
+}
+function permText() {
+    if (!permSeen) return '永久增益未读到（刷新游戏页后自动读取）';
+    if (!permBuffs.length) return '永久增益 0 项';
+    var parts = Object.keys(permSourceCounts).map(function (k) {
+        return k + permSourceCounts[k];
+    });
+    return '永久增益 ' + permBuffs.length + ' 项（' + parts.join('/') + '）';
+}
+function updatePartySize(obj) {
+    try {
+        var n = 0;
+        if (Array.isArray(obj.players)) n = obj.players.length;
+        else if (obj.partyInfo) {
+            var slots = obj.partyInfo.partySlots || obj.partyInfo.slots || [];
+            if (Array.isArray(slots)) n = slots.filter(function (x) {
+                return x && (x.characterId || x.character || x.characterName);
+            }).length;
+            if (!n && obj.partyInfo.party && Array.isArray(obj.partyInfo.party.characterIds))
+                n = obj.partyInfo.party.characterIds.length;
+        }
+        if (n >= 1 && n <= 5 && n !== partySize) { partySize = n; }
+    } catch (e) {}
+}
+
 function snapshotFromBattle(obj) {
     try {
+        updatePartySize(obj);
         var p = obj.players && obj.players[0];
         if (!p || !p.combatDetails) return;
         var equip = [];
@@ -472,10 +645,48 @@ function snapshotFromBattle(obj) {
     } catch (e) {}
 }
 function snapshotFromChar(obj) {
-    // 无战斗快照时：由技能等级+已穿装备 combatStats 求和近似（房屋/公会/成就增益未计，界面标注近似）
+    // 优先用 init_character_data 自带 combatUnit（与战斗快照同构）；缺失才由装备求和近似
     try {
-        if (playerSnap && playerSnap.fromBattle) return;
+        updatePermBuffs(obj, false);
+        updatePartySize(obj);
+        if (playerSnap && playerSnap.fromBattle) { refreshLabels(); return; }
         if (!clientData) return;
+        var trigOf = function (map, hrid) {
+            return normTriggers(map && (map[hrid] || map[String(hrid).replace(/^\//, '')]));
+        };
+        var cu = obj.combatUnit;
+        if (cu && cu.combatDetails) {
+            var equip0 = [];
+            (obj.characterItems || []).forEach(function (it) {
+                var loc = String(it.itemLocationHrid || '');
+                if (loc.indexOf('/item_locations/') === 0 && !/\/inventory$/.test(loc) && !/_tool$/.test(loc))
+                    equip0.push(it.itemHrid);
+            });
+            playerSnap = {
+                name: (obj.character && obj.character.name) || '',
+                combatDetails: cu.combatDetails,
+                abilities: (cu.combatAbilities || obj.characterAbilities || [])
+                    .filter(function (a) { return a && a.abilityHrid &&
+                        (a.slotNumber === undefined || num(a.slotNumber, -1) >= 0); })
+                    .map(function (a) {
+                        return { abilityHrid: a.abilityHrid, level: num(a.level, 1),
+                            triggers: normTriggers(a.triggers || a.combatTriggers) ||
+                                trigOf(obj.abilityCombatTriggersMap, a.abilityHrid) };
+                    }),
+                consumables: (cu.combatConsumables || obj.combatConsumables || [])
+                    .filter(function (c) { return c && c.itemHrid; })
+                    .map(function (c) {
+                        return { itemHrid: c.itemHrid, count: num(c.count),
+                            triggers: normTriggers(c.triggers || c.combatTriggers) ||
+                                trigOf(obj.consumableCombatTriggersMap, c.itemHrid) };
+                    }),
+                equipmentHrids: equip0
+            };
+            status.player = true;
+            simCache = {};
+            refreshLabels();
+            return;
+        }
         var skills = {};
         (obj.characterSkills || []).forEach(function (s) { skills[s.skillHrid] = num(s.level); });
         var stats = {}, weaponStyle = null, equip = [];
@@ -501,12 +712,14 @@ function snapshotFromChar(obj) {
         (obj.characterAbilities || []).forEach(function (a) {
             if (a && a.abilityHrid && num(a.slotNumber, -1) >= 0)
                 abilities.push({ abilityHrid: a.abilityHrid, level: num(a.level, 1),
-                    triggers: normTriggers(a.triggers || a.combatTriggers) });
+                    triggers: normTriggers(a.triggers || a.combatTriggers) ||
+                        trigOf(obj.abilityCombatTriggersMap, a.abilityHrid) });
         });
         var consumables = (obj.combatConsumables || []).filter(function (c) { return c && c.itemHrid; })
             .map(function (c) {
                 return { itemHrid: c.itemHrid, count: num(c.count),
-                    triggers: normTriggers(c.triggers || c.combatTriggers) };
+                    triggers: normTriggers(c.triggers || c.combatTriggers) ||
+                        trigOf(obj.consumableCombatTriggersMap, c.itemHrid) };
             });
         playerSnap = {
             name: (obj.character && obj.character.name) || '',
@@ -983,7 +1196,7 @@ function dropEV(list, opts, collect) {
         if (rate <= 0) return;
         var cnt = (num(d.minCount) + num(d.maxCount, num(d.minCount))) / 2;
         var expect = rate * cnt * (opts.reward ? 1 : opts.qtyMult);
-        var unit = d.itemHrid === '/items/coin' ? 1 : price(d.itemHrid, 'bid') * 0.96;
+        var unit = d.itemHrid === '/items/coin' ? 1 : price(d.itemHrid, incomeSide()) * (1 - taxRate);
         ev += unit * expect;
         if (collect) {
             var c = collect[d.itemHrid] || (collect[d.itemHrid] = { hrid: d.itemHrid, count: 0, value: 0, unit: unit });
@@ -1025,10 +1238,16 @@ function simulate(zone, tier, simSeconds, seed) {
     player.consumables = (playerSnap.consumables || [])
         .map(function (c) { return buildConsumable(c.itemHrid, c.triggers); })
         .filter(Boolean);
+    function applyPermBuffs() {
+        permBuffs.forEach(function (b) { addBuff(player, b, 0, 0); }); // 时长 0 = 永久
+        var d = recompute(player);
+        player.hp = d.maxHP; player.mp = d.maxMP;
+    }
+    applyPermBuffs();
 
     var t = 0, kills = 0, deaths = 0, encounters = 0, wins = 0, losses = 0, xp = 0, income = 0;
     var dungeonRuns = 0, dungeonClears = 0, keyCost = 0;
-    var pAtk = 0, pHit = 0, pCrit = 0, pDmg = 0, combatTime = 0;
+    var pAtk = 0, pHit = 0, pCrit = 0, pDmg = 0, combatTime = 0, emptyManaTime = 0;
     var dropCollect = {}, killMonsters = {};
     var nextRegen = 10;
     var guard = 0;
@@ -1243,10 +1462,7 @@ function simulate(zone, tier, simSeconds, seed) {
 
     var encounterIdx = 0; // 普通区 BOSS 周期计数（encountersKilled 语义）
     var dungeonWave = 1;
-    if (zone.isDungeon) {
-        dungeonRuns++;
-        if (zone.keyItemHrid) keyCost += price(zone.keyItemHrid, 'ask');
-    }
+    if (zone.isDungeon) dungeonRuns++; // 门票仅通关时计入（失败不消耗，对齐 mwisim）
 
     while (t < simSeconds && guard++ < 300000) {
         // 生成一波
@@ -1314,6 +1530,7 @@ function simulate(zone, tier, simSeconds, seed) {
                 m.dots.forEach(function (d) { nextT = Math.min(nextT, d.nextTick); });
             });
             if (!isFinite(nextT) || nextT <= t) nextT = t + 0.1;
+            if (player.mp <= 1) emptyManaTime += Math.max(0, Math.min(nextT, simSeconds) - t);
             t = Math.min(nextT, simSeconds);
 
             expireBuffs(player, t);
@@ -1377,9 +1594,9 @@ function simulate(zone, tier, simSeconds, seed) {
                     dungeonClears++;
                     income += dropEV(zone.rewardDropTable,
                         { tier: tier, reward: true, dropRateMult: 1, rareMult: 1, qtyMult: 1 }, dropCollect);
+                    if (zone.keyItemHrid) keyCost += price(zone.keyItemHrid, costSide());
                     dungeonWave = 1;
                     dungeonRuns++;
-                    if (zone.keyItemHrid) keyCost += price(zone.keyItemHrid, 'ask');
                 } else dungeonWave++;
                 t += 3;
             } else {
@@ -1388,10 +1605,9 @@ function simulate(zone, tier, simSeconds, seed) {
         } else if (dead) {
             deaths++; losses++;
             if (zone.isDungeon) {
-                // 团灭：本轮作废，3 秒后重新开本（再付门票），状态回满
+                // 团灭：本轮作废，3 秒后重新开本（失败不耗门票），状态回满
                 dungeonWave = 1;
                 dungeonRuns++;
-                if (zone.keyItemHrid) keyCost += price(zone.keyItemHrid, 'ask');
                 t += 3;
             } else {
                 t += 150; // 复活间隔
@@ -1399,6 +1615,7 @@ function simulate(zone, tier, simSeconds, seed) {
             var rd = recompute(player);
             player.hp = rd.maxHP; player.mp = rd.maxMP;
             player.buffs = {}; player.dirty = true;
+            permBuffs.forEach(function (b) { addBuff(player, b, 0, 0); });
             player.curseStacks = 0; player.furyStacks = 0; player.weakenStacks = 0;
             player.dots = []; player.hots = []; player.pendingAbility = null;
             player.stunUntil = 0; player.blindUntil = 0; player.silenceUntil = 0;
@@ -1411,13 +1628,13 @@ function simulate(zone, tier, simSeconds, seed) {
     var cost = keyCost / hours, usedList = [];
     player.consumables.forEach(function (c) {
         var perHour = c.used / hours;
-        var pr = price(c.hrid, 'ask');
+        var pr = price(c.hrid, costSide());
         cost += perHour * pr;
-        if (c.used > 0) usedList.push({ name: c.name, perHour: perHour, unitPrice: pr, costPerHour: perHour * pr });
+        if (c.used > 0) usedList.push({ name: c.name, hrid: c.hrid, perHour: perHour, unitPrice: pr, costPerHour: perHour * pr });
     });
     if (zone.isDungeon && zone.keyItemHrid && keyCost > 0) {
-        usedList.push({ name: itemName(zone.keyItemHrid) + '（门票）',
-            perHour: dungeonRuns / hours, unitPrice: price(zone.keyItemHrid, 'ask'),
+        usedList.push({ name: itemName(zone.keyItemHrid) + '（门票·通关计）', hrid: zone.keyItemHrid,
+            perHour: dungeonClears / hours, unitPrice: price(zone.keyItemHrid, costSide()),
             costPerHour: keyCost / hours });
     }
     var incomePerHour = income / hours;
@@ -1436,9 +1653,10 @@ function simulate(zone, tier, simSeconds, seed) {
             avgDmgPerHit: pHit ? pDmg / pHit : 0,
             avgKillSec: kills ? combatTime / kills : 0,
             avgEncSec: encounters ? combatTime / encounters : 0,
+            emptyManaRatio: combatTime ? Math.min(1, emptyManaTime / combatTime) : 0,
             drops: Object.keys(dropCollect).map(function (k) {
                 var c = dropCollect[k];
-                return { name: itemName(c.hrid), countPerHour: c.count / hours,
+                return { name: itemName(c.hrid), hrid: c.hrid, countPerHour: c.count / hours,
                     valuePerHour: c.value / hours, unitPrice: c.unit,
                     perKill: kills ? c.count / kills : 0 };
             }).sort(function (a, b) { return b.valuePerHour - a.valuePerHour; }),
@@ -1451,9 +1669,11 @@ function simulate(zone, tier, simSeconds, seed) {
 }
 function simZone(zone, tier) {
     var seed = zoneSeed(zone, tier);
-    var key = zone.hrid + '|' + tier + '|' + seed;
+    var key = zone.hrid + '|' + tier + '|' + seed + '|' + priceMode + '|' + taxRate + '|' + precision;
     if (simCache[key]) return simCache[key];
-    var segs = zone.isDungeon ? 4 : 8, segSec = zone.isDungeon ? 1800 : 900, runs = [];
+    var segMul = precision === 'fast' ? 0.5 : precision === 'fine' ? 2 : 1;
+    var segs = Math.max(2, Math.round((zone.isDungeon ? 4 : 8) * segMul)),
+        segSec = zone.isDungeon ? 1800 : 900, runs = [];
     for (var i = 0; i < segs; i++) {
         var r = simulate(zone, tier, segSec, (seed + Math.imul(i + 1, 0x9E3779B9)) >>> 0);
         if (r) runs.push(r);
@@ -1467,11 +1687,11 @@ function simZone(zone, tier) {
     var usedMap = {}, dropMap = {}, monMap = {};
     runs.forEach(function (r) {
         r.usedList.forEach(function (u) {
-            var e = usedMap[u.name] || (usedMap[u.name] = { name: u.name, perHour: 0, unitPrice: u.unitPrice, costPerHour: 0 });
+            var e = usedMap[u.name] || (usedMap[u.name] = { name: u.name, hrid: u.hrid, perHour: 0, unitPrice: u.unitPrice, costPerHour: 0 });
             e.perHour += u.perHour / runs.length; e.costPerHour += u.costPerHour / runs.length;
         });
         r.detail.drops.forEach(function (d) {
-            var e = dropMap[d.name] || (dropMap[d.name] = { name: d.name, countPerHour: 0, valuePerHour: 0, unitPrice: d.unitPrice, perKill: 0 });
+            var e = dropMap[d.name] || (dropMap[d.name] = { name: d.name, hrid: d.hrid, countPerHour: 0, valuePerHour: 0, unitPrice: d.unitPrice, perKill: 0 });
             e.countPerHour += d.countPerHour / runs.length; e.valuePerHour += d.valuePerHour / runs.length;
             e.perKill += d.perKill / runs.length;
         });
@@ -1479,6 +1699,19 @@ function simZone(zone, tier) {
             var e = monMap[m.name] || (monMap[m.name] = { name: m.name, killsPerHour: 0, share: 0 });
             e.killsPerHour += m.killsPerHour / runs.length; e.share += m.share / runs.length;
         });
+    });
+    // 利润下限/上限（价差口径，同 mwisim）：下限=收入收购价扣税-成本出售价，上限反之
+    var floorH = 0, ceilH = 0;
+    Object.keys(dropMap).forEach(function (k) {
+        var d = dropMap[k];
+        if (d.hrid === '/items/coin') { floorH += d.countPerHour; ceilH += d.countPerHour; return; }
+        floorH += d.countPerHour * price(d.hrid, 'bid') * (1 - taxRate);
+        ceilH += d.countPerHour * price(d.hrid, 'ask') * (1 - taxRate);
+    });
+    Object.keys(usedMap).forEach(function (k) {
+        var u = usedMap[k];
+        floorH -= u.perHour * price(u.hrid, 'ask');
+        ceilH -= u.perHour * price(u.hrid, 'bid');
     });
     var netH = mean(function (r) { return r.netPerHour; });
     var netStdH = std(function (r) { return r.netPerHour; });
@@ -1490,6 +1723,7 @@ function simZone(zone, tier) {
         incomePerHour: mean(function (r) { return r.incomePerHour; }),
         costPerHour: mean(function (r) { return r.costPerHour; }),
         netPerHour: netH, netStd: netStdH,
+        floorPerDay: floorH * 24, ceilPerDay: ceilH * 24,
         netPerDay: netH * 24, netStdDay: netStdH * 24,
         incomePerDay: mean(function (r) { return r.incomePerHour; }) * 24,
         costPerDay: mean(function (r) { return r.costPerHour; }) * 24,
@@ -1506,6 +1740,7 @@ function simZone(zone, tier) {
             avgDmgPerHit: mean(function (r) { return r.detail.avgDmgPerHit; }),
             avgKillSec: mean(function (r) { return r.detail.avgKillSec; }),
             avgEncSec: mean(function (r) { return r.detail.avgEncSec; }),
+            emptyManaRatio: mean(function (r) { return r.detail.emptyManaRatio || 0; }),
             drops: Object.keys(dropMap).map(function (k) { return dropMap[k]; })
                 .sort(function (a, b) { return b.valuePerHour - a.valuePerHour; }),
             monsters: Object.keys(monMap).map(function (k) { return monMap[k]; })
@@ -1563,7 +1798,9 @@ function detailHtml(r) {
             return esc(m.name) + ' ' + (m.share * 100).toFixed(0) + '%';
         }).join('、') + '</div>';
     }
-    h += '<div style="margin-top:3px"><b>掉落期望逐项</b>（件/时 × 单价；单价=收购价扣税4%，金币免税）</div>';
+    h += '<div style="margin-top:3px"><b>掉落期望逐项</b>（件/时 × 单价；单价=' +
+        (priceMode === 'ask' ? '出售价' : priceMode === 'mid' ? '均价' : '收购价') +
+        '扣税' + Math.round(taxRate * 100) + '%，金币免税）</div>';
     if (d.drops.length) {
         h += '<table class="md-det"><tr><th>物品</th><th>件/时</th><th>单价</th><th>期望/时</th></tr>';
         d.drops.slice(0, 10).forEach(function (x) {
@@ -1573,9 +1810,10 @@ function detailHtml(r) {
         h += '</table>';
         if (d.drops.length > 10) h += '<div class="md-sub">其余 ' + (d.drops.length - 10) + ' 项已计入收入，未列出。</div>';
     } else h += '<div>无掉落收入。</div>';
-    h += '<div style="margin-top:3px"><b>消耗逐项</b>（用量/时 × 出售价）</div>';
+    h += '<div style="margin-top:3px"><b>消耗逐项</b>（用量/时 × ' +
+        (priceMode === 'bid' ? '收购价' : priceMode === 'mid' ? '均价' : '出售价') + '）</div>';
     if (r.usedList.length) {
-        h += '<table class="md-det"><tr><th>消耗品</th><th>用量/时</th><th>出售价</th><th>成本/时</th></tr>';
+        h += '<table class="md-det"><tr><th>消耗品</th><th>用量/时</th><th>单价</th><th>成本/时</th></tr>';
         r.usedList.forEach(function (u) {
             h += '<tr><td>' + esc(u.name) + '</td><td>' + u.perHour.toFixed(1) + '</td><td>'
                 + fmt(u.unitPrice) + '</td><td>' + fmt(u.costPerHour) + '</td></tr>';
@@ -1591,10 +1829,16 @@ function summaryHtml(r, withDetail) {
         + '</span> <span style="font-size:11px;color:#93a0d8">±' + fmt(r.netStdDay) + ' /天</span></div>';
     h += '<div>净利 <b>' + fmt(r.netPerHour) + ' ± ' + fmt(r.netStd) + '/时</b>'
         + ' · 收入 ' + fmt(r.incomePerHour) + '/时 · 消耗 ' + fmt(r.costPerHour) + '/时</div>';
+    h += '<div class="md-sub">利润下限 ' + fmt(r.floorPerDay) + ' ~ 上限 ' + fmt(r.ceilPerDay)
+        + ' /天（价差口径：下限收入收购/成本出售，上限反之）</div>';
     h += '<div>经验 ' + fmt(r.xpPerHour) + '/时 · 击杀 ' + Math.round(r.killsPerHour) + '/时'
         + ' · 胜率 ' + (r.winRate * 100).toFixed(1) + '% · 死亡 ' + r.deathsPerHour.toFixed(2) + '/时'
         + (r.zone.isDungeon ? ' · 通关 ' + r.dungeonClearsPerHour.toFixed(2) + '/时' : '') + '</div>';
-    if (r.zone.isDungeon) h += '<div class="md-sub">副本口径：逐波模拟，通关宝箱按市价期望计入，门票按出售价计入消耗；团灭按 3 秒重开并再付门票。</div>';
+    if (r.detail.emptyManaRatio > 0.02) h += '<div class="md-sub">空蓝占比 ' +
+        Math.round(r.detail.emptyManaRatio * 100) + '%（蓝量见底时长/战斗时长，续航提示）</div>';
+    if (partySize > 1) h += '<div class="md-sub">检测到队伍 ' + partySize +
+        ' 人：本结果为单人模拟估算，组队怪物强度与掉落分配未模拟。</div>';
+    if (r.zone.isDungeon) h += '<div class="md-sub">副本口径：逐波模拟，通关宝箱按市价期望计入，门票仅通关时计入消耗（失败不耗）；团灭按 3 秒重开。</div>';
     h += '<div class="md-sub">难度' + r.tier + ' · 模拟 ' + r.simMinutes + ' 分钟（' + r.segments
         + ' 段）· 固定种子 ' + seedText(r.seed) + ' · 同装备每次一致</div>';
     if (withDetail) h += '<details class="md-detwrap"><summary>计算明细（点开核对）</summary>' + detailHtml(r) + '</details>';
@@ -1614,10 +1858,24 @@ function renderPanel() {
         document.body.appendChild(panel);
     }
     var html = '<h3>战斗日利 <span style="float:right;cursor:pointer" id="mwi-daily-close">✕</span></h3>'
-        + '<div class="md-sub">' + statusLine() + ' · 按当前装备/技能/消耗品自动模拟 · 掉落收购价扣税4% · 消耗出售价 · 固定种子</div>'
-        + '<div style="margin:5px 0">难度 ' + tierSelectHtml()
-        + ' <button id="mwi-daily-refresh">重新模拟</button>'
-        + ' <button id="mwi-daily-toggle">' + (enabled ? '标签：开' : '标签：关') + '</button></div>';
+        + '<div class="md-sub">' + statusLine() + ' · ' + permText() + ' · 单人模拟'
+        + (partySize > 1 ? '（检测到队伍' + partySize + '人，仅标注）' : '') + ' · 固定种子</div>'
+        + '<div style="margin:5px 0;line-height:2">难度 ' + tierSelectHtml()
+        + ' 价格 <select id="mwi-daily-price-mode">'
+        + [['conservative', '保守'], ['bid', '收购价'], ['ask', '出售价'], ['mid', '均价']].map(function (o) {
+            return '<option value="' + o[0] + '"' + (o[0] === priceMode ? ' selected' : '') + '>' + o[1] + '</option>';
+        }).join('') + '</select>'
+        + ' 税 <select id="mwi-daily-tax">'
+        + [0, 0.02, 0.04, 0.06].map(function (v) {
+            return '<option value="' + v + '"' + (v === taxRate ? ' selected' : '') + '>' + Math.round(v * 100) + '%</option>';
+        }).join('') + '</select>'
+        + ' 精度 <select id="mwi-daily-precision">'
+        + [['fast', '快速'], ['standard', '标准'], ['fine', '精细']].map(function (o) {
+            return '<option value="' + o[0] + '"' + (o[0] === precision ? ' selected' : '') + '>' + o[1] + '</option>';
+        }).join('') + '</select><br>'
+        + '<button id="mwi-daily-refresh">重新模拟</button>'
+        + ' <button id="mwi-daily-toggle">' + (enabled ? '标签：开' : '标签：关') + '</button>'
+        + ' <span class="md-sub">口径：' + priceModeText() + '</span></div>';
     if (!status.player) {
         html += '<div class="md-sub">还没抓到玩家数据：刷新游戏页，进一次战斗后自动获取装备/技能/消耗品，无需手填。</div>';
     } else if (!zones.length) {
@@ -1653,6 +1911,19 @@ function renderPanel() {
         try { localStorage.setItem('mwi_daily_tier', String(simTier)); } catch (e) {}
         renderPanel(); refreshLabels();
     };
+    var bindSetting = function (id, apply) {
+        var el = document.getElementById(id);
+        if (el) el.onchange = function () { apply(el.value); simCache = {}; renderPanel(); refreshLabels(); };
+    };
+    bindSetting('mwi-daily-price-mode', function (v) {
+        priceMode = v; try { localStorage.setItem('mwi_daily_price_mode', v); } catch (e) {}
+    });
+    bindSetting('mwi-daily-tax', function (v) {
+        taxRate = parseFloat(v) || 0; try { localStorage.setItem('mwi_daily_tax', String(taxRate)); } catch (e) {}
+    });
+    bindSetting('mwi-daily-precision', function (v) {
+        precision = v; try { localStorage.setItem('mwi_daily_precision', v); } catch (e) {}
+    });
     var ref = document.getElementById('mwi-daily-refresh');
     if (ref) ref.onclick = function () { simCache = {}; renderPanel(); refreshLabels(); };
     var tog = document.getElementById('mwi-daily-toggle');
@@ -1849,7 +2120,7 @@ function labelModal() {
         detail.className = 'mwi-daily-detail';
         best.appendChild(detail);
     }
-    var dkey = bestZone.hrid + '|' + res.tier + '|' + res.seed + '|' + Math.round(res.netPerDay);
+    var dkey = bestZone.hrid + '|' + res.tier + '|' + res.seed + '|' + Math.round(res.netPerDay) + '|' + priceMode + taxRate + precision;
     if (detail.getAttribute('data-key') === dkey) return;
     detail.setAttribute('data-key', dkey);
     detail.innerHTML = '<b>战斗日利（难度' + res.tier + '）</b>' + summaryHtml(res, true);
@@ -1863,6 +2134,9 @@ handleMessage = function (message) {
         loadClientData();
         if (obj.type === 'new_battle') snapshotFromBattle(obj);
         else if (obj.type === 'init_character_data') snapshotFromChar(obj);
+        else if (obj.type === 'party_updated') { updatePartySize(obj); }
+        else if (obj.type === 'achievements_updated') { /* 成就增益由 achievement_buffs_updated 推送 */ }
+        else { updatePermBuffs(obj, true); refreshLabels(); }
     } catch (e) {}
 };
 earlyQueue.splice(0).forEach(handleMessage);
@@ -1910,6 +2184,10 @@ window.__mwiDailyDebug = {
         var z = zoneByName(name) || zones[0];
         return z ? seedText(zoneSeed(z, tier || 0)) : null;
     },
+    permBuffs: function () { return permBuffs.slice(); },
+    permText: permText,
+    settings: function () { return { priceMode: priceMode, taxRate: taxRate, precision: precision, partySize: partySize }; },
+    feed: feed,
     renderPanel: renderPanel, refreshLabels: refreshLabels,
     setEnabled: function (v) { enabled = !!v; refreshLabels(); }
 };
