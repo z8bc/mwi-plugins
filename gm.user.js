@@ -2,7 +2,7 @@
 // @name         [银河奶牛]GM
 // @name:en      Milky Way Idle GM
 // @namespace    http://tampermonkey.net/
-// @version      2.29.0-gm
+// @version      2.30.0-gm
 // @updateURL    https://raw.githubusercontent.com/z8bc/mwi-plugins/main/gm.user.js
 // @downloadURL  https://raw.githubusercontent.com/z8bc/mwi-plugins/main/gm.user.js
 // @description  GM：分赃/出警/升级（食用工具）+利润/资产/生活等模块，全中文界面，官方 UI 风紧凑界面，分赃/出警/升级为官方同款 tab 钉在交战旁，每模块可单独开关，Safari/Addons 兼容
@@ -1562,7 +1562,7 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
        各模块按开关决定是否处理；市场价复用原版 marketData 一份。
        模块：分赃/出警/升级（食用工具原版）+ 利润预测/资产净值（自研）。
        界面简洁：右下角小按钮 + 开关面板。 */
-    var GM_VERSION = '2.29.0';
+    var GM_VERSION = '2.30.0';
     var COLL_MODULES = [
         { id: 'loot',    name: '分赃',     desc: '掉落/期望日入（食用工具）' },
         { id: 'food',    name: '出警',     desc: '食物剩余/消耗（食用工具）' },
@@ -1617,7 +1617,7 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
     var collOn = {};
     try { collOn = JSON.parse(localStorage.getItem('mwi_collection_modules') || '{}'); } catch (e) {}
     COLL_MODULES.forEach(function (m) { if (collOn[m.id] === undefined) collOn[m.id] = m.def !== false; });
-    ['guild','butler','diag','foodstock','tasks','enhance','market','drops'].forEach(function(k){delete collOn[k];});
+    ['guild','butler','diag','foodstock','enhance','market','drops'].forEach(function(k){delete collOn[k];});
     try{localStorage.removeItem('mwi_collection_enhance');localStorage.removeItem('gm_diag_off_v214');}catch(e){}
     window.__mwiCollOn = function (id) { return !!collOn[id]; };
     function collSave() {
@@ -3781,7 +3781,7 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
     }
     function gmTHead(icon, name) {
         return '<div class="gm-detail-head">' + icon + ' ' + name
-            + ' <button data-coll-view="modules" class="coll-chip" style="float:right">返回</button></div>';
+            + '</div>';
     }
     function gmTNoData(what) { return '<div style="color:#f2d38a">还没读到' + what + '：刷新游戏页后看。</div>'; }
     var GM_ZONE_KEYS = { blue: 12, green: 13, purple: 14, white: 15, orange: 16, brown: 17, stone: 18, dark: 19 };
@@ -4170,35 +4170,13 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
             if (bb) bb.onclick = function () { collView = 'modules'; collRender(); };
         }
     }
-    function collRenderInner() {
-        if (collPanel) collPanel.className = 'gm-panel' + (collView === 'modules' ? '' : ' gm-detail-mode');
+    function gmModuleHtml(id) {
         var html = '';
-        if (collView === 'modules') {
-            html += '<div class="gm-title">GM <span style="font-size:11px;color:#8df0a8;font-weight:700">v' + GM_VERSION + '</span></div>';
-            COLL_GROUPS.forEach(function (g) {
-                html += '<div class="gm-group-name">' + g.name + '</div>';
-                g.ids.forEach(function (id) {
-                    var m = null;
-                    COLL_MODULES.forEach(function (x) { if (x.id === id) m = x; });
-                    if (!m) return;
-                    var on = !!collOn[id];
-                    var canOpen = COLL_VIEWS[id] && on;
-                    html += '<div class="gm-row' + (on ? '' : ' gm-off') + '">'
-                        + '<span class="gm-icon"' + (canOpen ? ' data-coll-view="' + id + '"' : '') + '>'
-                        + (COLL_ICONS[id] || '•') + '</span>'
-                        + '<span class="gm-row-main"' + (canOpen ? ' data-coll-view="' + id + '"' : '') + '>'
-                        + '<span class="gm-card-name">' + m.name + '</span>'
-                        + '<span class="gm-card-desc">' + m.desc + '</span></span>'
-                        + '<button data-coll-toggle="' + id + '" class="gm-switch' + (on ? ' gm-switch-on' : '') + '" aria-label="开关"><span></span></button>'
-                        + '</div>';
-                });
-            });
-            html += '<div class="gm-sub" style="margin-top:8px">分赃 / 出警 / 升级在游戏「交战」标签旁边点；关掉的模块不运行。</div>';
-        } else if (collView === 'profit') {
+        if (id === 'profit') {
             var mins = Math.max((Date.now() - collProfit.start) / 60000, 0.01);
             var net = collProfit.income - collProfit.cost;
             var perHour = net / (mins / 60);
-            html += '<div style="font-weight:700;margin-bottom:6px">利润预测 <button data-coll-view="modules" class="coll-chip" style="float:right">返回</button></div>';
+            html += '<div style="font-weight:700;margin-bottom:6px">利润预测</div>';
             html += collRow('统计时长', mins.toFixed(1) + ' 分钟');
             html += collRow('掉落收入（扣4%税）', '+' + collFmt(collProfit.income), '#8df0a8');
             html += collRow('消耗成本', '-' + collFmt(collProfit.cost), '#ff9d9d');
@@ -4214,8 +4192,8 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
                         collFmt(r.value), r.value >= 0 ? '#8df0a8' : '#ff9d9d');
                 });
             html += '<button id="coll-profit-reset" class="coll-chip" style="margin-top:8px">重置统计</button>';
-        } else if (collView === 'worth') {
-            html += '<div style="font-weight:700;margin-bottom:6px">资产净值 <button data-coll-view="modules" class="coll-chip" style="float:right">返回</button></div>';
+        } else if (id === 'worth') {
+            html += '<div style="font-weight:700;margin-bottom:6px">资产净值</div>';
             if (!collInv) html += '<div style="color:#f2d38a">还没读到库存：刷新游戏页后看。</div>';
             else {
                 var total = 0, rows = [];
@@ -4231,8 +4209,8 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
                     html += collRow(gmCnName(r.name, '未知物品') + ' ×' + r.count.toLocaleString(), collFmt(r.value));
                 });
             }
-        } else if (collView === 'trend') {
-            html += '<div style="font-weight:700;margin-bottom:6px">资产走势 <button data-coll-view="modules" class="coll-chip" style="float:right">返回</button></div>';
+        } else if (id === 'trend') {
+            html += '<div style="font-weight:700;margin-bottom:6px">资产走势</div>';
             if (collTrend.length < 2) html += '<div style="color:#f2d38a">快照积累中（每10分钟一条），过会儿再看。</div>';
             else {
                 var cur = collTrend[collTrend.length - 1].v;
@@ -4250,8 +4228,8 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
                     html += collRow(new Date(x.t).toLocaleString(), collFmt(x.v));
                 });
             }
-        } else if (collView === 'chest') {
-            html += '<div style="font-weight:700;margin-bottom:6px">开箱记录 <button data-coll-view="modules" class="coll-chip" style="float:right">返回</button></div>';
+        } else if (id === 'chest') {
+            html += '<div style="font-weight:700;margin-bottom:6px">开箱记录</div>';
             html += collRow('累计开箱', collChest.total);
             html += collRow('产出估值(扣4%税)', collFmt(collChest.value), '#8df0a8');
             html += collRow('平均每箱', collChest.total ? collFmt(collChest.value / collChest.total) : '-');
@@ -4259,8 +4237,8 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
                 html += collRow(new Date(x.t).toLocaleTimeString() + ' ' + gmCnName(x.name, '未知物品') + ' ×' + x.count, collFmt(x.value), '#8df0a8');
             });
             html += '<button id="coll-chest-reset" class="coll-chip" style="margin-top:8px">清空记录</button>';
-        } else if (collView === 'lifeprofit') {
-            html += '<div style="font-weight:700;margin-bottom:6px">生活利润 <button data-coll-view="modules" class="coll-chip" style="float:right">返回</button></div>';
+        } else if (id === 'lifeprofit') {
+            html += '<div style="font-weight:700;margin-bottom:6px">生活利润</div>';
             html += '<input id="coll-life-q" placeholder="按技能/行动名筛选（如 挤奶）" value="' + (window.__collLifeQ || '') + '" '
                 + 'style="width:100%;box-sizing:border-box;background:rgba(30,40,84,.6);color:#eef2ff;border:1px solid rgba(170,190,255,.4);border-radius:8px;padding:5px 8px;font-size:12.5px;margin-bottom:8px">';
             var lq = (window.__collLifeQ || '').trim().toLowerCase();
@@ -4276,8 +4254,8 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
                     + (r.priced ? '' : ' · 部分无价(估算)') + '</div></div>';
             });
             html += '<div style="color:rgba(205,216,255,.62);font-size:11px;margin-top:6px">按官方行动数据+市场价估算（产出扣4%税），未计茶/工具/效率加成，实际更高。</div>';
-        } else if (collView === 'offline') {
-            html += '<div style="font-weight:700;margin-bottom:6px">离线统计 <button data-coll-view="modules" class="coll-chip" style="float:right">返回</button></div>';
+        } else if (id === 'offline') {
+            html += '<div style="font-weight:700;margin-bottom:6px">离线统计</div>';
             if (!collOffline) html += '<div style="color:#f2d38a">暂无离线数据：关掉游戏10分钟以上再回来，这里显示离线增减。快照已在记录中。</div>';
             else {
                 html += collRow('离线时长', collOffline.gapMin >= 60
@@ -4290,8 +4268,8 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
                         collFmt(r.value), r.value >= 0 ? '#8df0a8' : '#ff9d9d');
                 });
             }
-        } else if (collView === 'chestexp') {
-            html += '<div style="font-weight:700;margin-bottom:6px">开箱期望 <button data-coll-view="modules" class="coll-chip" style="float:right">返回</button></div>';
+        } else if (id === 'chestexp') {
+            html += '<div style="font-weight:700;margin-bottom:6px">开箱期望</div>';
             var cerows = collChestExpRows();
             if (!cerows.length) html += '<div style="color:#f2d38a">没读到箱子数据：刷新游戏页、等市场价拉到后再看。</div>';
             cerows.slice(0, 30).forEach(function (r) {
@@ -4307,8 +4285,8 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
                     + '</div></div>';
             });
             html += '<div style="color:rgba(205,216,255,.62);font-size:11px;margin-top:6px">期望按官方掉落表×市场价估算（扣4%税），未计钥匙成本与开箱加成；差为正不等于稳赚，方差很大。</div>';
-        } else if (collView === 'labyrinth') {
-            html += '<div style="font-weight:700;margin-bottom:6px">迷宫/怪物数据 <button data-coll-view="modules" class="coll-chip" style="float:right">返回</button></div>';
+        } else if (id === 'labyrinth') {
+            html += '<div style="font-weight:700;margin-bottom:6px">迷宫/怪物数据</div>';
             html += '<input id="coll-mon-q" placeholder="搜怪物名" value="' + (window.__collMonQ || '') + '" '
                 + 'style="width:100%;box-sizing:border-box;background:rgba(30,40,84,.6);color:#eef2ff;border:1px solid rgba(170,190,255,.4);border-radius:8px;padding:5px 8px;font-size:12.5px;margin-bottom:8px">';
             var mq2 = (window.__collMonQ || '').trim().toLowerCase();
@@ -4327,33 +4305,33 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
                     + '</div></div>';
             });
             html += '<div style="color:rgba(205,216,255,.62);font-size:11px;margin-top:6px">胜率取决于你的装备/技能/食物，官方数据算不出可靠胜率，这里给怪物属性与掉落期望作参考（估算口径：掉率×数量×买单价扣4%税）。</div>';
-        } else if (collView === 'model') {
-            html += '<div class="gm-detail-head">👑 官方模型 <button data-coll-view="modules" class="coll-chip" style="float:right">返回</button></div>';
+        } else if (id === 'model') {
+            html += '<div class="gm-detail-head">👑 官方模型</div>';
             html += '<div class="gm-sub" style="margin-bottom:8px">官方套图矢量放大+光晕舞台呈现：战斗卡、战斗区域列表、区域详情弹窗三处，BOSS 金色微光，攻击时有动作。GM v' + GM_VERSION + '</div>';
             html += collRow('状态', collOn.model ? '已开启' : '已关闭（回主页打开开关）', collOn.model ? '#8df0a8' : '#ff9d9d');
             html += collRow('区域呈现', (gmModel.zoneCount || 0) + ' 处（当前页列表/弹窗）',
                 (gmModel.zoneCount || 0) > 0 ? '#8df0a8' : '#f2d38a');
             html += '<div class="gm-sub" style="margin-top:8px">在战斗区域页打开本页看计数：大于 0 说明区域官方模型已呈现；为 0 截图发我排查。</div>';
-        } else if (collView === 'hit') {
-            html += '<div class="gm-detail-head">🎯 HIT连线 <button data-coll-view="modules" class="coll-chip" style="float:right">返回</button></div>';
+        } else if (id === 'hit') {
+            html += '<div class="gm-detail-head">🎯 HIT连线</div>';
             html += '<div class="gm-sub" style="margin-bottom:8px">独立常开（默认开），不依赖战斗美化/战斗动画。攻击我方蓝线、暴击金线、敌方打我红线、治疗绿线，粗线+辉光+命中爆闪。GM v' + GM_VERSION + '</div>';
             html += collRow('状态', collOn.hit ? '已开启（进战斗自动画线）' : '已关闭（回主页打开开关）', collOn.hit ? '#8df0a8' : '#ff9d9d');
             html += '<button id="coll-hit-preview" class="coll-chip" style="margin-top:10px">▶ 预览连线</button>';
-        } else if (collView === 'beauty') {
-            html += '<div class="gm-detail-head">✨ 战斗美化 <button data-coll-view="modules" class="coll-chip" style="float:right">返回</button></div>';
+        } else if (id === 'beauty') {
+            html += '<div class="gm-detail-head">✨ 战斗美化</div>';
             html += '<div class="gm-sub" style="margin-bottom:8px">HIT 连线（我方蓝/暴击金/敌方红/治疗绿，线宽随伤害，命中才爆粒子+数字）、技能播报带施法者「谁 · 技能」、受击变色震动、血条延迟、死亡倒下、未命中/状态飘字。进战斗自动生效。</div>';
             html += gmOfficialStrip();
             html += collRow('状态', collOn.beauty ? '已开启' : '已关闭（回主页打开开关）', collOn.beauty ? '#8df0a8' : '#ff9d9d');
             html += '<button id="coll-beauty-preview" class="coll-chip" style="margin-top:10px">▶ 预览特效</button>';
-        } else if (collView === 'stage') {
-            html += '<div class="gm-detail-head">🎭 战斗动画 <button data-coll-view="modules" class="coll-chip" style="float:right">返回</button></div>';
+        } else if (id === 'stage') {
+            html += '<div class="gm-detail-head">🎭 战斗动画</div>';
             html += '<div class="gm-sub" style="margin-bottom:8px">真实单位卡片直接动起来：攻击冲刺+HIT 连线命中、受击闪红后退、暴击震动、血条延迟、死亡倒下、待机微浮、技能播报带施法者；没有覆盖层。</div>';
             html += gmOfficialStrip();
             html += collRow('状态', collOn.stage ? '已开启（进战斗卡片自动动起来）' : '已关闭（回主页打开开关）', collOn.stage ? '#8df0a8' : '#ff9d9d');
             html += '<button id="coll-stage-preview" class="coll-chip" style="margin-top:10px">▶ 预览动画</button>';
-        } else if (collView === 'dps') {
+        } else if (id === 'dps') {
             var dsec = Math.max((Date.now() - gmDps.start) / 1000, 1);
-            html += '<div class="gm-detail-head">⚔️ 战斗统计 <button data-coll-view="modules" class="coll-chip" style="float:right">返回</button></div>';
+            html += '<div class="gm-detail-head">⚔️ 战斗统计</div>';
             html += collRow('统计时长', (dsec / 60).toFixed(1) + ' 分钟 · ' + gmDps.battles + ' 场');
             html += collRow('总输出', collFmt(gmDps.dealt), '#8df0a8');
             html += collRow('DPS（每秒输出）', collFmt(gmDps.dealt / dsec), '#8df0a8');
@@ -4361,9 +4339,9 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
             html += collRow('总治疗', collFmt(gmDps.healed));
             html += collRow('击杀', gmDps.kills);
             html += '<button id="coll-dps-reset" class="coll-chip" style="margin-top:8px">重置统计</button>';
-        } else if (collView === 'gearscore') {
+        } else if (id === 'gearscore') {
             var gs = gmGearScoreRows();
-            html += '<div class="gm-detail-head">🛡️ 装备评分 <button data-coll-view="modules" class="coll-chip" style="float:right">返回</button></div>';
+            html += '<div class="gm-detail-head">🛡️ 装备评分</div>';
             if (!gs.rows.length) html += '<div style="color:#f2d38a">还没读到已穿装备：刷新游戏页后看。</div>';
             else {
                 html += collRow('总评分', collFmt(gs.total), '#ffe9a8');
@@ -4372,8 +4350,8 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
                 });
                 html += '<div class="gm-sub" style="margin-top:6px">评分=装备战斗属性绝对值之和×(1+0.1×强化等级)，自研口径，仅供横向对比。</div>';
             }
-        } else if (collView === 'marketavg') {
-            html += '<div class="gm-detail-head">🏷️ 市场均价 <button data-coll-view="modules" class="coll-chip" style="float:right">返回</button></div>';
+        } else if (id === 'marketavg') {
+            html += '<div class="gm-detail-head">🏷️ 市场均价</div>';
             html += '<input id="coll-mkt-q" placeholder="搜物品名（如 牛奶）" value="' + (window.__collMktQ || '') + '" '
                 + 'style="width:100%;box-sizing:border-box;background:rgba(255,255,255,.08);color:#fff;border:.5px solid rgba(255,255,255,.2);border-radius:10px;padding:6px 9px;font-size:12.5px;margin-bottom:8px">';
             var mq3 = (window.__collMktQ || '').trim().toLowerCase();
@@ -4395,10 +4373,10 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
                 html += collRow(r.name, '买 ' + (r.bid > 0 ? collFmt(r.bid) : '-') + ' · 卖 ' + (r.ask > 0 ? collFmt(r.ask) : '-') + ' · 均 ' + collFmt(avg));
             });
             html += '<div class="gm-sub" style="margin-top:6px">均价=(最高买单+最低卖单)/2，官方市场数据。</div>';
-        } else if (['actiontime','invtools','consumtips','iconbadge','markettools','skillbook','enhancesim','equipcheck','dpsgraph','links','idlenotify','tasks','battlebuffs','guildcredit','leaderboard','planning','production','shortcuts','displayopts'].indexOf(collView) > -1) {
-            html += gmToolsDetail(collView);
-        } else if (collView === 'skillring') {
-            html += '<div class="gm-detail-head">⭕ 技能进度圈 <button data-coll-view="modules" class="coll-chip" style="float:right">返回</button></div>';
+        } else if (['actiontime','invtools','consumtips','iconbadge','markettools','skillbook','enhancesim','equipcheck','dpsgraph','links','idlenotify','tasks','battlebuffs','guildcredit','leaderboard','planning','production','shortcuts','displayopts'].indexOf(id) > -1) {
+            html += gmToolsDetail(id);
+        } else if (id === 'skillring') {
+            html += '<div class="gm-detail-head">⭕ 技能进度圈</div>';
             html += '<div class="gm-sub" style="margin-bottom:8px">左侧技能栏折叠时，每个生活技能图标旁显示小圆圈进度+百分比，不用展开看；展开时官方已显示百分比，小圆圈自动隐藏。战斗技能分类多，不加。GM v' + GM_VERSION + '</div>';
             html += collRow('状态', collOn.skillring ? '已开启' : '已关闭（回主页打开开关）', collOn.skillring ? '#8df0a8' : '#ff9d9d');
             html += collRow('已挂小圆圈', (gmRing.count || 0) + ' 个（折叠状态下）', (gmRing.count || 0) > 0 ? '#8df0a8' : '#f2d38a');
@@ -4409,12 +4387,41 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
             });
             html += '<div class="gm-sub" style="margin-top:8px">折叠侧栏后打开本页看计数：大于 0 说明已挂上；为 0 截图发我排查。百分比按官方经验表计算，获得经验后自动更新。</div>';
         }
+        return html;
+    }
+    function collRenderInner() {
+        if (collPanel) collPanel.className = 'gm-panel' + (collView === 'modules' ? '' : ' gm-detail-mode');
+        var html = '';
+        if (collView === 'modules') {
+            html += '<div class="gm-title">GM <span style="font-size:11px;color:#8df0a8;font-weight:700">v' + GM_VERSION + '</span></div>';
+            COLL_GROUPS.forEach(function (g) {
+                html += '<div class="gm-group-name">' + g.name + '</div>';
+                g.ids.forEach(function (id) {
+                    var m = null;
+                    COLL_MODULES.forEach(function (x) { if (x.id === id) m = x; });
+                    if (!m) return;
+                    var on = !!collOn[id];
+                    var canOpen = false; /* 面板只留开关，内容原位注入 */
+                    html += '<div class="gm-row' + (on ? '' : ' gm-off') + '">'
+                        + '<span class="gm-icon"' + (canOpen ? ' data-coll-view="' + id + '"' : '') + '>'
+                        + (COLL_ICONS[id] || '•') + '</span>'
+                        + '<span class="gm-row-main"' + (canOpen ? ' data-coll-view="' + id + '"' : '') + '>'
+                        + '<span class="gm-card-name">' + m.name + '</span>'
+                        + '<span class="gm-card-desc">' + m.desc + '</span></span>'
+                        + '<button data-coll-toggle="' + id + '" class="gm-switch' + (on ? ' gm-switch-on' : '') + '" aria-label="开关"><span></span></button>'
+                        + '</div>';
+                });
+            });
+            html += '<div class="gm-sub" style="margin-top:8px">内容原位注入对应游戏页面（市场/仓库/战斗/任务等），这里只留开关；关掉的模块不运行。</div>';
+        } else {
+            html += gmModuleHtml(collView);
+        }
         collBody.innerHTML = html;
         collBody.querySelectorAll('[data-coll-toggle]').forEach(function (b) {
             b.onclick = function () {
                 var id = b.getAttribute('data-coll-toggle');
                 collOn[id] = !collOn[id];
-                collSave(); collApplyVisibility(); collApplyHit(id === 'hit' && collOn.hit); collApplyModel(); gmRingApply(); collApplyBeauty(id === 'beauty' && collOn.beauty); collApplyStage(id === 'stage' && collOn.stage); gmBadgeApply(); collRender();
+                collSave(); collApplyVisibility(); collApplyHit(id === 'hit' && collOn.hit); collApplyModel(); gmRingApply(); collApplyBeauty(id === 'beauty' && collOn.beauty); collApplyStage(id === 'stage' && collOn.stage); gmBadgeApply(); try{gmInplaceApply();}catch(e){} collRender();
             };
         });
         collBody.querySelectorAll('[data-coll-view]').forEach(function (b) {
@@ -4490,6 +4497,129 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
             });
         });
     }
+
+    /* ===== 原位注入层：面板版模块改为注入游戏对应页面，面板只留开关 ===== */
+    var GM_INPLACE = {
+        profit:['[class*="BattlePanel_battlePanel"]','[class*="BattlePanel_battleArea"]','[class*="CombatPanel_combatPanel"]'],
+        dps:['[class*="BattlePanel_battlePanel"]','[class*="BattlePanel_battleArea"]','[class*="CombatPanel_combatPanel"]'],
+        dpsgraph:['[class*="BattlePanel_battlePanel"]','[class*="BattlePanel_battleArea"]','[class*="CombatPanel_combatPanel"]'],
+        battlebuffs:['[class*="BattlePanel_battlePanel"]','[class*="BattlePanel_battleArea"]','[class*="CombatPanel_combatPanel"]'],
+        gearscore:['[class*="EquipmentPanel_"]','[class*="Inventory_inventory"]'],
+        equipcheck:['[class*="EquipmentPanel_"]','[class*="LoadoutsPanel_"]','[class*="Inventory_inventory"]'],
+        marketavg:['[class*="MarketplacePanel_marketplacePanel"]','[class*="MarketplacePanel_header"]'],
+        markettools:['[class*="MarketplacePanel_marketplacePanel"]','[class*="MarketplacePanel_header"]'],
+        planning:['[class*="MarketplacePanel_marketplacePanel"]','[class*="HousePanel_"]'],
+        chestexp:['[class*="MarketplacePanel_marketplacePanel"]','[class*="Inventory_inventory"]'],
+        worth:['[class*="Inventory_inventory"]','[class*="Inventory_header"]'],
+        trend:['[class*="Inventory_inventory"]','[class*="Inventory_header"]'],
+        invtools:['[class*="Inventory_inventory"]','[class*="Inventory_header"]'],
+        offline:['[class*="Inventory_inventory"]','[class*="MainPanel_"]'],
+        chest:['[class*="Inventory_inventory"]','[class*="LootLogPanel_"]'],
+        consumtips:['[class*="Inventory_inventory"]','[class*="BattlePanel_battlePanel"]','[class*="BattlePanel_battleArea"]'],
+        lifeprofit:['[class*="GatheringProductionSkillPanel_"]','[class*="AlchemyPanel_"]','[class*="EnhancingPanel_"]'],
+        actiontime:['[class*="GatheringProductionSkillPanel_"]','[class*="AlchemyPanel_"]','[class*="EnhancingPanel_"]','[class*="CombatPanel_combatPanel"]'],
+        production:['[class*="GatheringProductionSkillPanel_"]','[class*="AlchemyPanel_"]'],
+        skillbook:['[class*="AbilitiesPanel_"]','[class*="GatheringProductionSkillPanel_"]'],
+        enhancesim:['[class*="EnhancingPanel_"]'],
+        labyrinth:['[class*="LabyrinthPanel_"]','[class*="CombatPanel_combatPanel"]'],
+        tasks:['[class*="TasksPanel_"]'],
+        guildcredit:['[class*="GuildPanel_"]'],
+        leaderboard:['[class*="LeaderboardPanel_"]'],
+        links:['[class*="SettingsPanel_"]'],
+        shortcuts:['[class*="SettingsPanel_"]'],
+        displayopts:['[class*="SettingsPanel_"]'],
+        idlenotify:['[class*="SettingsPanel_"]']
+    };
+    var gmInplaceCards = {};
+    function gmInplaceAnchor(id){
+        var sels = GM_INPLACE[id] || [];
+        for (var i=0;i<sels.length;i++){
+            var els=document.querySelectorAll(sels[i]);
+            for (var j=0;j<els.length;j++){
+                var el=els[j];
+                if (el.closest && el.closest('.gm-panel,.gm-inplace')) continue;
+                var r=el.getBoundingClientRect();
+                if (r.width>120 && r.height>40) return el;
+            }
+        }
+        return null;
+    }
+    function gmInplaceBind(card){
+        card.querySelectorAll('[data-gm-sort]').forEach(function(b){
+            b.onclick=function(){ window.__gmInvSort=b.getAttribute('data-gm-sort'); gmInplaceApply(true); };
+        });
+        var bind=function(id,key,focus){
+            var el=card.querySelector('#'+id); if(!el) return;
+            el.oninput=function(){ window[key]=el.value; gmInplaceApply(true);
+                var n=card.querySelector('#'+id); if(n&&focus){n.focus(); try{n.setSelectionRange(n.value.length,n.value.length);}catch(e){}} };
+        };
+        bind('coll-life-q','__collLifeQ',1); bind('coll-mon-q','__collMonQ',1);
+        bind('coll-mkt-q','__collMktQ',1); bind('gm-mkt-q','__gmMktQ',1); bind('gm-fill-p','__gmFillP',0);
+        var q=function(sel,fn){ var el=card.querySelector(sel); if(el) el.onclick=fn; };
+        q('#coll-profit-reset',function(){ collProfit={start:Date.now(),income:0,cost:0,rows:{}}; collSaveProfit(); gmInplaceApply(true); });
+        q('#coll-chest-reset',function(){ collChest={total:0,value:0,log:[]}; collSaveBatch2(); gmInplaceApply(true); });
+        q('#coll-dps-reset',function(){ gmDps={start:Date.now(),dealt:0,taken:0,healed:0,kills:0,battles:0,mHP:gmDps.mHP,pHP:gmDps.pHP,hist:[]}; gmInplaceApply(true); });
+        q('#gm-notify-req',function(){ if(window.Notification&&Notification.requestPermission) Notification.requestPermission(); });
+        var cv=card.querySelector('#gm-dps-canvas');
+        if(cv&&cv.getContext){ try{
+            var ctx=cv.getContext('2d'), hist=gmDps.hist||[];
+            ctx.clearRect(0,0,520,220);
+            if(hist.length>1){
+                var mx=Math.max.apply(null,hist.map(function(x){return x.v;}).concat([1]));
+                ctx.beginPath();
+                hist.forEach(function(pt,i){ var x=10+i*500/(hist.length-1), y=205-pt.v/mx*185;
+                    if(i===0)ctx.moveTo(x,y); else ctx.lineTo(x,y); });
+                ctx.strokeStyle='#30d158'; ctx.lineWidth=3; ctx.stroke();
+                ctx.lineTo(510,210); ctx.lineTo(10,210); ctx.closePath();
+                ctx.fillStyle='rgba(48,209,88,.22)'; ctx.fill();
+            } else { ctx.fillStyle='rgba(255,255,255,.6)'; ctx.font='24px sans-serif'; ctx.fillText('进战斗后开始采样',150,115); }
+        }catch(e){} }
+    }
+    function gmInplaceApply(force){
+        Object.keys(GM_INPLACE).forEach(function(id){
+            try{
+                var card=gmInplaceCards[id];
+                if(!collOn[id]){ if(card){card.remove(); delete gmInplaceCards[id];} return; }
+                var anchor=gmInplaceAnchor(id);
+                if(!anchor){ if(card){card.remove(); delete gmInplaceCards[id];} return; }
+                if(!card || !document.contains(card)){
+                    card=document.createElement('div');
+                    card.className='gm-inplace'; card.setAttribute('data-gm-inplace',id);
+                    var m=null; COLL_MODULES.forEach(function(x){ if(x.id===id) m=x; });
+                    card.innerHTML='<div class="gm-inplace-head">'+(COLL_ICONS[id]||'•')+' '+(m?m.name:id)
+                        +'<span class="gm-inplace-fold">收起</span></div><div class="gm-inplace-body"></div>';
+                    card.querySelector('.gm-inplace-head').onclick=function(ev){
+                        if(ev.target.closest('input,button')) return;
+                        var b=card.querySelector('.gm-inplace-body');
+                        var hide=b.style.display!=='none';
+                        b.style.display=hide?'none':'';
+                        card.querySelector('.gm-inplace-fold').textContent=hide?'展开':'收起';
+                    };
+                    gmInplaceCards[id]=card;
+                    if(anchor.parentNode) anchor.parentNode.insertBefore(card, anchor); else anchor.insertBefore(card, anchor.firstChild);
+                    card._gmHtml='';
+                } else if(card.nextSibling!==anchor){
+                    if(anchor.parentNode) anchor.parentNode.insertBefore(card, anchor);
+                }
+                var body=card.querySelector('.gm-inplace-body');
+                if(body.style.display==='none' && !force) return;
+                if(card.contains(document.activeElement) && document.activeElement.tagName==='INPUT' && !force) return;
+                var html=gmModuleHtml(id).replace(/<div class="gm-detail-head">[\s\S]*?<\/div>/,'').replace(/<div style="font-weight:700;margin-bottom:6px">[^<]*<\/div>/,'');
+                if(force || html!==card._gmHtml){ body.innerHTML=html; card._gmHtml=html; gmInplaceBind(card); }
+            }catch(e){ /* 模块隔离：单个注入失败不影响其他 */ }
+        });
+    }
+    var gmInplaceTimer=null;
+    function gmInplaceStart(){
+        if(gmInplaceTimer) return;
+        gmInplaceTimer=setInterval(function(){ try{gmInplaceApply();}catch(e){} },2000);
+        try{
+            var obsT=null;
+            var obs=new MutationObserver(function(){ if(obsT) return; obsT=setTimeout(function(){ obsT=null; try{gmInplaceApply();}catch(e){} },800); });
+            obs.observe(document.body,{childList:true,subtree:true});
+        }catch(e){}
+        gmInplaceApply();
+    }
     function initCollectionUI() {
         var build = function () {
             if (!document.body) { setTimeout(build, 300); return; }
@@ -4542,6 +4672,12 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
                 'box-shadow:0 8px 24px rgba(0,0,0,.4),inset 0 1px 0 rgba(255,255,255,.2);',
                 'backdrop-filter:blur(20px) saturate(1.6);-webkit-backdrop-filter:blur(20px) saturate(1.6);',
                 'font-family:-apple-system,system-ui,sans-serif;text-align:left;line-height:1.4}',
+                '.gm-inplace{margin:5px 6px;padding:7px 9px;border-radius:14px;font-size:12px;line-height:1.45;color:#fff;',
+                'background:rgba(28,30,38,.55);border:.5px solid rgba(255,255,255,.2);box-shadow:0 6px 20px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.18);',
+                'backdrop-filter:blur(18px) saturate(1.5);-webkit-backdrop-filter:blur(18px) saturate(1.5);font-family:-apple-system,system-ui,sans-serif}',
+                '.gm-inplace-head{font-weight:700;font-size:12.5px;margin-bottom:5px;cursor:pointer}',
+                '.gm-inplace-fold{float:right;font-weight:400;font-size:11px;color:rgba(255,255,255,.6)}',
+                '.gm-inplace-body{max-height:190px;overflow-y:auto}',
                 '.coll-chip{background:rgba(255,255,255,.14);color:#fff;border:.5px solid rgba(255,255,255,.22);',
                 'border-radius:999px;padding:4px 13px;cursor:pointer;font-size:11.5px;font-weight:600}',
                 '.coll-chip:active{background:rgba(255,255,255,.26)}'
@@ -4551,6 +4687,7 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
             btn.id = 'mwi-collection-btn';
             btn.textContent = 'GM';
             btn.className = 'gm-btn';
+            try{ gmInplaceStart(); }catch(e){}
             collPanel = document.createElement('div');
             collPanel.className = 'gm-panel';
             collBody = document.createElement('div');
@@ -10226,7 +10363,7 @@ function addBattlePlayerLootButton() {
         area = a
       }
       if (!area) return
-      const panel = area.closest('[class*="BattlePanel_battlePanel"]') || area.parentElement
+      const panel = area.closest('[class*="BattlePanel_battlePanel"]','[class*="BattlePanel_battleArea"]') || area.parentElement
       if (!btn?.isConnected) {
         btn = document.createElement("button")
         btn.className = "bfx-toggle"
