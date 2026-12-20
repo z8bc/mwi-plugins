@@ -2,7 +2,7 @@
 // @name         [银河奶牛]GM
 // @name:en      Milky Way Idle GM
 // @namespace    http://tampermonkey.net/
-// @version      2.26.0-gm
+// @version      2.27.0-gm
 // @updateURL    https://raw.githubusercontent.com/z8bc/mwi-plugins/main/gm.user.js
 // @downloadURL  https://raw.githubusercontent.com/z8bc/mwi-plugins/main/gm.user.js
 // @description  GM：分赃/出警/升级（食用工具）+利润/资产/生活等模块，全中文界面，官方 UI 风紧凑界面，分赃/出警/升级为官方同款 tab 钉在交战旁，每模块可单独开关，Safari/Addons 兼容
@@ -1562,7 +1562,7 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
        各模块按开关决定是否处理；市场价复用原版 marketData 一份。
        模块：分赃/出警/升级（食用工具原版）+ 利润预测/资产净值（自研）。
        界面简洁：右下角小按钮 + 开关面板。 */
-    var GM_VERSION = '2.26.0';
+    var GM_VERSION = '2.27.0';
     var COLL_MODULES = [
         { id: 'loot',    name: '分赃',     desc: '掉落/期望日入（食用工具）' },
         { id: 'food',    name: '出警',     desc: '食物剩余/消耗（食用工具）' },
@@ -1580,17 +1580,20 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
         { id: 'hit', name: 'HIT连线', desc: '攻击/治疗细弧线常开(默认开)' },
         { id: 'beauty', name: '战斗美化', desc: '连线弹道/受击变色震动/血条延迟/死亡倒下', def: false },
         { id: 'stage', name: '战斗动画', desc: '真实卡片动起来:冲刺命中/受击后退/暴击震/死亡倒下(默认关)', def: false },
+        { id: 'dps', name: '战斗统计', desc: 'DPS/承伤/治疗/击杀实时统计' },
+        { id: 'gearscore', name: '装备评分', desc: '已穿装备战斗属性总评' },
+        { id: 'marketavg', name: '市场均价', desc: '物品买/卖/均价速查' },
     ];
     var COLL_GROUPS = [
-        { name: '战斗', ids: ['model','hit','loot','food','levelup','profit','labyrinth','beauty','stage'] },
-        { name: '市场', ids: ['chestexp','chest'] },
+        { name: '战斗', ids: ['model','hit','loot','food','levelup','profit','dps','gearscore','labyrinth','beauty','stage'] },
+        { name: '市场', ids: ['marketavg','chestexp','chest'] },
         { name: '资产', ids: ['worth','trend','offline'] },
         { name: '生活', ids: ['lifeprofit','skillring'] },
     ];
     var COLL_ICONS = { loot:'💰', food:'🍗', levelup:'⬆️', profit:'📈', worth:'🏦', trend:'📊', chest:'📦', lifeprofit:'🌾',
-        skillring:'⭕', offline:'🌙', chestexp:'🧮', labyrinth:'👾', hit:'🎯', model:'👑', beauty:'✨', stage:'🎭', };
+        skillring:'⭕', offline:'🌙', chestexp:'🧮', labyrinth:'👾', hit:'🎯', model:'👑', beauty:'✨', stage:'🎭', dps:'⚔️', gearscore:'🛡️', marketavg:'🏷️' };
     var COLL_VIEWS = { profit:1, worth:1, trend:1, chest:1,
-        lifeprofit:1, skillring:1, offline:1, chestexp:1, labyrinth:1, beauty:1, stage:1, hit:1, model:1 };
+        lifeprofit:1, skillring:1, offline:1, chestexp:1, labyrinth:1, beauty:1, stage:1, hit:1, model:1, dps:1, gearscore:1, marketavg:1 };
     var collOn = {};
     try { collOn = JSON.parse(localStorage.getItem('mwi_collection_modules') || '{}'); } catch (e) {}
     COLL_MODULES.forEach(function (m) { if (collOn[m.id] === undefined) collOn[m.id] = m.def !== false; });
@@ -1996,7 +1999,7 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
             '.gm-hit-flash{filter:brightness(1.7) sepia(.7) hue-rotate(-45deg) saturate(3)!important;transition:filter .18s}',
             '.gm-heal-glow{filter:brightness(1.35) drop-shadow(0 0 9px rgba(80,255,150,.95))!important;transition:filter .25s}',
             '.gm-cast-glow{filter:brightness(1.3) drop-shadow(0 0 11px rgba(255,214,10,.95))!important;transition:filter .2s}',
-            '.gm-dead{transform:rotate(-9deg) translateY(10px)!important;opacity:.38!important;filter:grayscale(.9)!important;transition:transform .55s ease-in,opacity .55s,filter .55s}',
+            '.gm-dead{transform:rotate(-2deg) translateY(2px)!important;opacity:.55!important;filter:grayscale(.85)!important;transition:transform .4s ease-out,opacity .4s,filter .4s}',
             '.gm-hp-ghost{position:absolute!important;left:0;top:0;height:4px;background:rgba(255,255,255,.92);z-index:5;pointer-events:none;box-shadow:0 0 6px rgba(255,255,255,.8)}',
             '#gm-beauty-canvas{position:fixed;inset:0;width:100vw;height:100vh;z-index:2147483000;pointer-events:none}'
         ].join('');
@@ -3107,8 +3110,8 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
             '.gm-model-stage.gm-model-boss>.gm-model-base{background:radial-gradient(ellipse at center,rgba(255,215,120,.55),rgba(230,170,60,.18) 60%,rgba(230,170,60,0) 75%)}',
             '.gm-model-stage svg,.gm-model-stage img{position:relative;z-index:1;',
             'filter:drop-shadow(0 5px 7px rgba(0,0,0,.5));transition:transform .25s ease}',
-            '.gm-model-stage.gm-model-battle svg,.gm-model-stage.gm-model-battle img{transform:scale(1.22)}',
-            '.gm-model-stage.gm-model-zone svg,.gm-model-stage.gm-model-zone img{transform:scale(1.14)}'
+            '.gm-model-stage.gm-model-battle svg,.gm-model-stage.gm-model-battle img{transform:scale(1.08)}',
+            '.gm-model-stage.gm-model-zone svg,.gm-model-stage.gm-model-zone img{transform:scale(1.05)}'
         ].join('');
         (document.head || document.documentElement).appendChild(st);
     }
@@ -3491,7 +3494,7 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
             '.gm-anim-cast{animation:gmCardCast .42s ease-in-out!important;filter:brightness(1.3) drop-shadow(0 0 11px rgba(255,214,10,.95))!important}',
             '.gm-anim-hit{filter:brightness(1.8) sepia(.7) hue-rotate(-45deg) saturate(3)!important;transition:filter .18s}',
             '.gm-anim-heal{filter:brightness(1.35) drop-shadow(0 0 9px rgba(80,255,150,.95))!important;transition:filter .25s}',
-            '.gm-anim-dead{transform:rotate(-7deg) translateY(9px)!important;opacity:.35!important;filter:grayscale(.9)!important;transition:transform .55s ease-in,opacity .55s,filter .55s}'
+            '.gm-anim-dead{transform:rotate(-2deg) translateY(2px)!important;opacity:.55!important;filter:grayscale(.85)!important;transition:transform .4s ease-out,opacity .4s,filter .4s}'
         ].join('');
         (document.head || document.documentElement).appendChild(st);
     }
@@ -3663,7 +3666,60 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
         } catch (e) {}
     }
 
+    /* MWITools 功能机制重实现（许可未知，不抄代码）：战斗统计/装备评分/市场均价 */
+    var gmDps = { start: Date.now(), dealt: 0, taken: 0, healed: 0, kills: 0, battles: 0, mHP: [], pHP: [] };
+    var gmEquipped = [];
+    function gmDpsMsg(obj) {
+        if (!collOn.dps || !obj) return;
+        if (obj.type === 'new_battle' && obj.monsters && obj.players) {
+            gmDps.battles++;
+            gmDps.mHP = obj.monsters.map(function (m) { return m.currentHitpoints; });
+            gmDps.pHP = obj.players.map(function (m) { return m.currentHitpoints; });
+        } else if (obj.type === 'battle_updated') {
+            var mMap = obj.mMap || {}, pMap = obj.pMap || {};
+            gmDps.mHP.forEach(function (hp, i) {
+                if (!mMap[i]) return;
+                var d = hp - mMap[i].cHP;
+                if (d > 0) { gmDps.dealt += d; if (mMap[i].cHP <= 0 && hp > 0) gmDps.kills++; }
+                gmDps.mHP[i] = mMap[i].cHP;
+            });
+            gmDps.pHP.forEach(function (hp, i) {
+                if (!pMap[i]) return;
+                var d = hp - pMap[i].cHP;
+                if (d > 0) gmDps.taken += d; else gmDps.healed += -d;
+                gmDps.pHP[i] = pMap[i].cHP;
+            });
+        }
+    }
+    function gmGearScoreRows() {
+        var rows = [], total = 0;
+        try {
+            var map = (typeof init_Client_Data !== 'undefined' && init_Client_Data.itemDetailMap) || {};
+            gmEquipped.forEach(function (it) {
+                var d = map[it.itemHrid] || {};
+                var st = d.combatStats || d.equipmentStats || {};
+                var score = 0;
+                Object.keys(st).forEach(function (k) { if (typeof st[k] === 'number') score += Math.abs(st[k]); });
+                score = Math.round(score * (1 + 0.1 * (it.enhancementLevel || 0)));
+                total += score;
+                rows.push({ name: collName(it.itemHrid), enh: it.enhancementLevel || 0, score: score });
+            });
+        } catch (e) {}
+        rows.sort(function (a, b) { return b.score - a.score; });
+        return { rows: rows, total: total };
+    }
     function collectionDispatch(obj) {
+        try { gmDpsMsg(obj); } catch (e) {}
+        if (obj && obj.type === 'init_character_data') {
+            try {
+                if (obj.character && obj.character.name) window.__gmCharName = obj.character.name;
+                if (Array.isArray(obj.characterItems)) {
+                    gmEquipped = obj.characterItems.filter(function (it) {
+                        return it && it.itemHrid && it.itemLocationHrid && /equipment/.test(it.itemLocationHrid);
+                    });
+                }
+            } catch (e) {}
+        }
         if (!obj || typeof obj !== 'object') return;
         try { gmSkillMsg(obj); } catch (e) {}
         if (collOn.hit || (collOn.beauty && !collOn.stage)) { try { gmBeautyScanMsg(obj, 0); } catch (e) {} }
@@ -3953,6 +4009,50 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
             html += gmOfficialStrip();
             html += collRow('状态', collOn.stage ? '已开启（进战斗卡片自动动起来）' : '已关闭（回主页打开开关）', collOn.stage ? '#8df0a8' : '#ff9d9d');
             html += '<button id="coll-stage-preview" class="coll-chip" style="margin-top:10px">▶ 预览动画</button>';
+        } else if (collView === 'dps') {
+            var dsec = Math.max((Date.now() - gmDps.start) / 1000, 1);
+            html += '<div class="gm-detail-head">⚔️ 战斗统计 <button data-coll-view="modules" class="coll-chip" style="float:right">返回</button></div>';
+            html += collRow('统计时长', (dsec / 60).toFixed(1) + ' 分钟 · ' + gmDps.battles + ' 场');
+            html += collRow('总输出', collFmt(gmDps.dealt), '#8df0a8');
+            html += collRow('DPS（每秒输出）', collFmt(gmDps.dealt / dsec), '#8df0a8');
+            html += collRow('总承伤', collFmt(gmDps.taken), '#ff9d9d');
+            html += collRow('总治疗', collFmt(gmDps.healed));
+            html += collRow('击杀', gmDps.kills);
+            html += '<button id="coll-dps-reset" class="coll-chip" style="margin-top:8px">重置统计</button>';
+        } else if (collView === 'gearscore') {
+            var gs = gmGearScoreRows();
+            html += '<div class="gm-detail-head">🛡️ 装备评分 <button data-coll-view="modules" class="coll-chip" style="float:right">返回</button></div>';
+            if (!gs.rows.length) html += '<div style="color:#f2d38a">还没读到已穿装备：刷新游戏页后看。</div>';
+            else {
+                html += collRow('总评分', collFmt(gs.total), '#ffe9a8');
+                gs.rows.forEach(function (r) {
+                    html += collRow(gmCnName(r.name, '未知装备') + (r.enh ? ' +' + r.enh : ''), collFmt(r.score));
+                });
+                html += '<div class="gm-sub" style="margin-top:6px">评分=装备战斗属性绝对值之和×(1+0.1×强化等级)，自研口径，仅供横向对比。</div>';
+            }
+        } else if (collView === 'marketavg') {
+            html += '<div class="gm-detail-head">🏷️ 市场均价 <button data-coll-view="modules" class="coll-chip" style="float:right">返回</button></div>';
+            html += '<input id="coll-mkt-q" placeholder="搜物品名（如 牛奶）" value="' + (window.__collMktQ || '') + '" '
+                + 'style="width:100%;box-sizing:border-box;background:rgba(255,255,255,.08);color:#fff;border:.5px solid rgba(255,255,255,.2);border-radius:10px;padding:6px 9px;font-size:12.5px;margin-bottom:8px">';
+            var mq3 = (window.__collMktQ || '').trim().toLowerCase();
+            var mktRows = [];
+            try {
+                var mm = (marketData && marketData.market) || {};
+                Object.keys(mm).forEach(function (name) {
+                    var cn = gmCnName(name, name);
+                    if (mq3 && cn.toLowerCase().indexOf(mq3) < 0 && name.toLowerCase().indexOf(mq3) < 0) return;
+                    var e = mm[name] || {};
+                    if (!(e.bid > 0) && !(e.ask > 0)) return;
+                    mktRows.push({ name: cn, bid: e.bid, ask: e.ask });
+                });
+            } catch (e) {}
+            mktRows.sort(function (a, b) { return (b.ask || 0) - (a.ask || 0); });
+            if (!mktRows.length) html += '<div style="color:#f2d38a">没读到市场价或无匹配：等市场价拉到、换个词。</div>';
+            mktRows.slice(0, 25).forEach(function (r) {
+                var avg = (r.bid > 0 && r.ask > 0) ? (r.bid + r.ask) / 2 : (r.ask || r.bid);
+                html += collRow(r.name, '买 ' + (r.bid > 0 ? collFmt(r.bid) : '-') + ' · 卖 ' + (r.ask > 0 ? collFmt(r.ask) : '-') + ' · 均 ' + collFmt(avg));
+            });
+            html += '<div class="gm-sub" style="margin-top:6px">均价=(最高买单+最低卖单)/2，官方市场数据。</div>';
         } else if (collView === 'skillring') {
             html += '<div class="gm-detail-head">⭕ 技能进度圈 <button data-coll-view="modules" class="coll-chip" style="float:right">返回</button></div>';
             html += '<div class="gm-sub" style="margin-bottom:8px">左侧技能栏折叠时，每个生活技能图标旁显示小圆圈进度+百分比，不用展开看；展开时官方已显示百分比，小圆圈自动隐藏。战斗技能分类多，不加。GM v' + GM_VERSION + '</div>';
@@ -3982,6 +4082,14 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
         var monEl = document.getElementById('coll-mon-q');
         if (monEl) monEl.oninput = function () { window.__collMonQ = monEl.value; collRender();
             var nq3 = document.getElementById('coll-mon-q'); if (nq3) { nq3.focus(); nq3.setSelectionRange(nq3.value.length, nq3.value.length); } };
+        var mktEl = document.getElementById('coll-mkt-q');
+        if (mktEl) mktEl.oninput = function () { window.__collMktQ = mktEl.value; collRender();
+            var nq4 = document.getElementById('coll-mkt-q'); if (nq4) { nq4.focus(); nq4.setSelectionRange(nq4.value.length, nq4.value.length); } };
+        var dpsReset = document.getElementById('coll-dps-reset');
+        if (dpsReset) dpsReset.onclick = function () {
+            gmDps = { start: Date.now(), dealt: 0, taken: 0, healed: 0, kills: 0, battles: 0, mHP: gmDps.mHP, pHP: gmDps.pHP };
+            collRender();
+        };
         var cr = document.getElementById('coll-chest-reset');
         if (cr) cr.onclick = function () { collChest = { total: 0, value: 0, log: [] }; collSaveBatch2(); collRender(); };
         var hp2 = document.getElementById('coll-hit-preview');
@@ -4011,67 +4119,55 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
             if (document.getElementById('mwi-collection-btn')) return;
             var style = document.createElement('style');
             style.textContent = [
-                '@keyframes gmNebula{0%{background-position:0% 0%,100% 100%,50% 50%}50%{background-position:60% 40%,30% 60%,50% 50%}100%{background-position:0% 0%,100% 100%,50% 50%}}',
-                '@keyframes gmTwinkle{0%,100%{opacity:.25}50%{opacity:1}}',
-                '@keyframes gmPanelIn{0%{opacity:0;transform:translateY(14px) scale(.96)}100%{opacity:1;transform:translateY(0) scale(1)}}',
-                '@keyframes gmBtnPulse{0%,100%{box-shadow:0 0 0 0 rgba(124,92,255,.55),0 6px 18px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.5)}50%{box-shadow:0 0 0 7px rgba(124,92,255,0),0 6px 22px rgba(88,60,255,.55),inset 0 1px 0 rgba(255,255,255,.5)}}',
-                '.gm-btn{position:fixed;right:10px;bottom:112px;z-index:99999;cursor:pointer;width:40px;height:40px;',
-                'border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:12.5px;font-weight:900;',
-                'color:#fff;letter-spacing:.5px;text-shadow:0 1px 3px rgba(0,0,0,.6);',
-                'background:radial-gradient(circle at 30% 25%,#8fd8ff 0%,#5b8cff 32%,#7c5cff 62%,#3b1d8f 100%);',
-                'border:1.5px solid rgba(190,220,255,.85);animation:gmBtnPulse 2.6s ease-in-out infinite;',
+                /* 苹果透明玻璃：半透明磨砂+细描边+克制阴影 */
+                '@keyframes gmPanelIn{0%{opacity:0;transform:translateY(8px) scale(.98)}100%{opacity:1;transform:none}}',
+                '.gm-btn{position:fixed;right:10px;top:64px;z-index:99999;cursor:pointer;width:30px;height:30px;',
+                'border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:10.5px;font-weight:600;',
+                'color:#fff;letter-spacing:.3px;background:rgba(58,58,64,.55);',
+                'border:.5px solid rgba(255,255,255,.28);box-shadow:0 4px 16px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.25);',
+                'backdrop-filter:blur(16px) saturate(1.6);-webkit-backdrop-filter:blur(16px) saturate(1.6);',
                 'user-select:none;-webkit-user-select:none;touch-action:none;font-family:-apple-system,system-ui,sans-serif}',
-                '.gm-btn:active{transform:scale(.92)}',
-                '.gm-panel{position:fixed;right:8px;bottom:160px;z-index:99999;width:82vw;max-width:316px;',
-                'background:radial-gradient(ellipse 90% 55% at 15% 0%,rgba(124,92,255,.42),rgba(124,92,255,0) 60%),radial-gradient(ellipse 80% 50% at 90% 12%,rgba(0,200,255,.30),rgba(0,200,255,0) 60%),radial-gradient(ellipse 70% 45% at 50% 108%,rgba(255,80,180,.22),rgba(255,80,180,0) 65%),linear-gradient(165deg,rgba(38,32,92,.94),rgba(16,18,52,.96) 55%,rgba(10,12,38,.97));',
-                'background-size:180% 180%,180% 180%,180% 180%,100% 100%;animation:gmNebula 14s ease-in-out infinite,gmPanelIn .28s cubic-bezier(.2,1.4,.4,1);',
-                'color:#eef1ff;border:1.5px solid rgba(150,170,255,.65);border-radius:20px;',
-                'padding:12px 12px 10px;font-size:12.5px;line-height:1.4;display:none;max-height:72vh;overflow:auto;',
-                'box-shadow:0 18px 44px rgba(0,0,0,.65),0 0 26px rgba(100,80,255,.45),0 0 0 1px rgba(0,220,255,.18),inset 0 1px 0 rgba(255,255,255,.28),inset 0 0 34px rgba(90,60,255,.18);',
-                'backdrop-filter:blur(18px) saturate(1.7);-webkit-backdrop-filter:blur(18px) saturate(1.7);',
+                '.gm-btn:active{transform:scale(.92);background:rgba(90,90,98,.6)}',
+                '.gm-panel{position:fixed;right:8px;top:104px;z-index:99999;width:80vw;max-width:300px;',
+                'background:linear-gradient(165deg,rgba(52,52,58,.68),rgba(30,30,34,.66));',
+                'animation:gmPanelIn .24s cubic-bezier(.2,.9,.3,1);',
+                'color:#f5f5f7;border:.5px solid rgba(255,255,255,.2);border-radius:18px;',
+                'padding:14px 14px 10px;font-size:12.5px;line-height:1.4;display:none;max-height:74vh;overflow:auto;',
+                'box-shadow:0 16px 44px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.16);',
+                'backdrop-filter:blur(26px) saturate(1.7);-webkit-backdrop-filter:blur(26px) saturate(1.7);',
                 'font-family:-apple-system,system-ui,sans-serif;scrollbar-width:none}',
                 '.gm-panel::-webkit-scrollbar{display:none}',
-                '.gm-title{position:relative;font-size:17px;font-weight:900;letter-spacing:2px;text-align:center;padding:2px 0 9px;',
-                'background:linear-gradient(90deg,#7df9ff,#a78bff 35%,#ff8fd8 65%,#ffd76a);background-size:200% 100%;',
-                '-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 0 7px rgba(140,120,255,.65));',
-                'border-bottom:1px solid rgba(160,180,255,.35)}',
-                '.gm-sub{color:rgba(200,212,255,.7);font-size:10.5px}',
-                '.gm-group-name{display:inline-block;font-size:11px;font-weight:900;color:#dff4ff;margin:12px 0 6px;letter-spacing:2.5px;',
-                'padding:3px 12px 3px 10px;border-radius:999px;background:linear-gradient(90deg,rgba(0,190,255,.38),rgba(124,92,255,.38) 70%,rgba(255,80,180,.30));',
-                'border:1px solid rgba(150,210,255,.55);box-shadow:0 0 12px rgba(80,140,255,.4),inset 0 1px 0 rgba(255,255,255,.35);text-shadow:0 1px 3px rgba(0,0,0,.5)}',
-                '.gm-row{display:flex;align-items:center;gap:9px;min-height:40px;padding:5px 8px;margin-bottom:5px;border-radius:13px;',
-                'background:linear-gradient(120deg,rgba(255,255,255,.10),rgba(255,255,255,.035) 60%);',
-                'border:1px solid rgba(160,185,255,.28);box-shadow:inset 0 1px 0 rgba(255,255,255,.16),0 3px 9px rgba(0,0,0,.28);transition:transform .13s,background .15s,border-color .15s}',
-                '.gm-row:active{transform:scale(.975);background:linear-gradient(120deg,rgba(120,170,255,.28),rgba(160,110,255,.18));border-color:rgba(170,220,255,.7)}',
-                '.gm-row.gm-off{opacity:.42;filter:saturate(.35)}',
-                '.gm-icon{width:30px;height:30px;flex:none;font-size:15px;display:flex;align-items:center;justify-content:center;cursor:pointer;',
-                'border-radius:10px;background:linear-gradient(150deg,#38bdf8,#6366f1 60%,#a855f7);',
-                'border:1px solid rgba(210,230,255,.65);box-shadow:0 3px 9px rgba(60,90,255,.5),inset 0 1px 0 rgba(255,255,255,.55),inset 0 -6px 10px rgba(0,0,0,.22)}',
-                '.gm-row:nth-child(3n) .gm-icon{background:linear-gradient(150deg,#fbbf24,#f97316 60%,#ef4444);box-shadow:0 3px 9px rgba(249,115,22,.5),inset 0 1px 0 rgba(255,255,255,.55),inset 0 -6px 10px rgba(0,0,0,.22)}',
-                '.gm-row:nth-child(3n+1) .gm-icon{background:linear-gradient(150deg,#34d399,#06b6d4 60%,#3b82f6);box-shadow:0 3px 9px rgba(6,182,212,.5),inset 0 1px 0 rgba(255,255,255,.55),inset 0 -6px 10px rgba(0,0,0,.22)}',
-                '.gm-row:nth-child(4n) .gm-icon{background:linear-gradient(150deg,#f472b6,#a855f7 60%,#6366f1);box-shadow:0 3px 9px rgba(217,70,239,.5),inset 0 1px 0 rgba(255,255,255,.55),inset 0 -6px 10px rgba(0,0,0,.22)}',
+                '.gm-title{font-size:15px;font-weight:600;letter-spacing:.2px;text-align:left;padding:0 2px 10px;color:#fff;',
+                'border-bottom:.5px solid rgba(255,255,255,.14)}',
+                '.gm-sub{color:rgba(235,235,245,.6);font-size:10.5px}',
+                '.gm-group-name{font-size:10.5px;font-weight:600;color:rgba(235,235,245,.55);margin:13px 2px 4px;letter-spacing:1.2px}',
+                '.gm-row{display:flex;align-items:center;gap:9px;min-height:38px;padding:4px 2px;border-radius:10px;',
+                'border-bottom:.5px solid rgba(255,255,255,.09);transition:background .15s}',
+                '.gm-row:active{background:rgba(255,255,255,.09)}',
+                '.gm-row.gm-off{opacity:.45}',
+                '.gm-icon{width:27px;height:27px;flex:none;font-size:14px;display:flex;align-items:center;justify-content:center;cursor:pointer;',
+                'border-radius:8px;background:rgba(255,255,255,.1);border:.5px solid rgba(255,255,255,.14)}',
                 '.gm-row-main{flex:1;min-width:0;display:flex;flex-direction:column;cursor:pointer}',
-                '.gm-card-name{font-size:13px;font-weight:800;line-height:1.3;color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.55)}',
-                '.gm-card-desc{font-size:10px;color:rgba(198,210,255,.68);line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
-                '.gm-switch{width:38px;height:22px;flex:none;border-radius:999px;border:1px solid rgba(255,255,255,.28);cursor:pointer;padding:2px;',
-                'background:linear-gradient(180deg,rgba(70,76,110,.9),rgba(44,48,76,.9));box-shadow:inset 0 2px 5px rgba(0,0,0,.55);transition:background .22s,box-shadow .22s;display:inline-flex;justify-content:flex-start}',
-                '.gm-switch span{width:16px;height:16px;border-radius:50%;background:radial-gradient(circle at 32% 28%,#fff,#c9d4f5);display:block;',
-                'box-shadow:0 2px 5px rgba(0,0,0,.45);transition:transform .22s cubic-bezier(.2,1.5,.4,1)}',
-                '.gm-switch-on{background:linear-gradient(90deg,#00c853,#2ee68c 60%,#7dffcb);border-color:rgba(180,255,215,.8);box-shadow:0 0 13px rgba(46,230,140,.75),inset 0 1px 0 rgba(255,255,255,.5)}',
+                '.gm-card-name{font-size:13px;font-weight:500;line-height:1.3;color:#fff}',
+                '.gm-card-desc{font-size:10px;color:rgba(235,235,245,.55);line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+                '.gm-switch{width:40px;height:24px;flex:none;border-radius:999px;border:none;cursor:pointer;padding:2px;',
+                'background:rgba(120,120,128,.36);transition:background .22s;display:inline-flex;justify-content:flex-start}',
+                '.gm-switch span{width:20px;height:20px;border-radius:50%;background:#fff;display:block;',
+                'box-shadow:0 2px 6px rgba(0,0,0,.3);transition:transform .22s cubic-bezier(.2,.9,.3,1)}',
+                '.gm-switch-on{background:#30d158}',
                 '.gm-switch-on span{transform:translateX(16px)}',
-                '.gm-detail-head{font-size:14.5px;font-weight:900;letter-spacing:1px;margin-bottom:8px;padding-bottom:7px;color:#fff;',
-                'border-bottom:1px solid rgba(160,185,255,.4);text-shadow:0 0 9px rgba(130,160,255,.8)}',
-                '.gm-panel.gm-detail-mode{width:82vw;max-width:316px;padding:11px 12px;font-size:12.5px;line-height:1.5}',
+                '.gm-detail-head{font-size:14px;font-weight:600;margin-bottom:8px;padding-bottom:7px;color:#fff;',
+                'border-bottom:.5px solid rgba(255,255,255,.14)}',
+                '.gm-panel.gm-detail-mode{width:80vw;max-width:300px;padding:13px 14px;font-size:12.5px;line-height:1.5}',
                 '.gm-alert{position:fixed;left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top,0px) + 8px);',
-                'z-index:100000;max-width:92vw;padding:7px 14px;border-radius:999px;font-size:11.5px;font-weight:800;color:#fff;',
-                'background:linear-gradient(90deg,rgba(56,40,140,.94),rgba(20,60,150,.94));border:1.5px solid rgba(150,200,255,.7);',
-                'box-shadow:0 6px 20px rgba(0,0,0,.55),0 0 16px rgba(100,120,255,.55),inset 0 1px 0 rgba(255,255,255,.35);',
+                'z-index:100000;max-width:92vw;padding:7px 14px;border-radius:999px;font-size:11.5px;font-weight:600;color:#fff;',
+                'background:rgba(44,44,48,.68);border:.5px solid rgba(255,255,255,.22);',
+                'box-shadow:0 8px 24px rgba(0,0,0,.4),inset 0 1px 0 rgba(255,255,255,.2);',
+                'backdrop-filter:blur(20px) saturate(1.6);-webkit-backdrop-filter:blur(20px) saturate(1.6);',
                 'font-family:-apple-system,system-ui,sans-serif;text-align:left;line-height:1.4}',
-                '.coll-chip{background:linear-gradient(160deg,#5b8cff,#7c5cff 65%,#b04dff);color:#fff;border:1px solid rgba(205,225,255,.75);',
-                'border-radius:999px;padding:5px 15px;cursor:pointer;font-size:12px;font-weight:800;letter-spacing:.5px;',
-                'box-shadow:0 4px 13px rgba(100,80,255,.55),inset 0 1px 0 rgba(255,255,255,.5),inset 0 -5px 9px rgba(0,0,0,.25);text-shadow:0 1px 3px rgba(0,0,0,.45)}',
-                '.coll-chip:active{transform:scale(.94)}'
-
+                '.coll-chip{background:rgba(255,255,255,.14);color:#fff;border:.5px solid rgba(255,255,255,.22);',
+                'border-radius:999px;padding:4px 13px;cursor:pointer;font-size:11.5px;font-weight:600}',
+                '.coll-chip:active{background:rgba(255,255,255,.26)}'
             ].join('');
             document.head.appendChild(style);
             var btn = document.createElement('div');
@@ -4082,26 +4178,42 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
             collPanel.className = 'gm-panel';
             collBody = document.createElement('div');
             collPanel.appendChild(collBody);
-            var sx = 0, sy = 0, moved = false;
-            btn.addEventListener('touchstart', function (e) {
-                sx = e.touches[0].clientX; sy = e.touches[0].clientY; moved = false;
-            }, { passive: true });
-            btn.addEventListener('touchmove', function (e) {
-                var t = e.touches[0];
-                if (Math.abs(t.clientX - sx) + Math.abs(t.clientY - sy) > 8) moved = true;
-                if (moved) {
-                    btn.style.left = (t.clientX - 20) + 'px'; btn.style.top = (t.clientY - 20) + 'px';
-                    btn.style.right = 'auto'; btn.style.bottom = 'auto';
-                    collPanel.style.left = Math.max(6, Math.min(window.innerWidth - 306, t.clientX - 260)) + 'px';
-                    collPanel.style.top = Math.max(6, t.clientY - 380) + 'px';
-                    collPanel.style.right = 'auto'; collPanel.style.bottom = 'auto';
-                }
-            }, { passive: true });
+            /* GM 入口固定在昵称左边，小尺寸不挡按钮；找不到昵称兜底右上小按钮 */
+            var gmPinBtn = function () {
+                try {
+                    var name = window.__gmCharName;
+                    var target = null;
+                    if (name) {
+                        var els = document.querySelectorAll('div,span');
+                        for (var i = 0; i < els.length; i++) {
+                            var el = els[i];
+                            if (el.children.length === 0 && el.textContent.trim() === name) {
+                                var r = el.getBoundingClientRect();
+                                if (r.top > 0 && r.top < 180 && r.width > 10 &&
+                                    (!target || r.top < target.top - 4 || (Math.abs(r.top - target.top) <= 4 && r.left > target.left))) target = r;
+                            }
+                        }
+                    }
+                    if (target) {
+                        btn.style.left = Math.max(4, target.left - 38) + 'px';
+                        btn.style.top = Math.max(4, target.top + target.height / 2 - 15) + 'px';
+                        btn.style.right = 'auto'; btn.style.bottom = 'auto';
+                        collPanel.style.top = (target.bottom + 44) + 'px';
+                        collPanel.style.right = '8px'; collPanel.style.left = 'auto'; collPanel.style.bottom = 'auto';
+                    } else {
+                        btn.style.left = 'auto'; btn.style.right = '10px';
+                        btn.style.top = '64px'; btn.style.bottom = 'auto';
+                        collPanel.style.top = '104px'; collPanel.style.right = '8px';
+                        collPanel.style.left = 'auto'; collPanel.style.bottom = 'auto';
+                    }
+                } catch (e) {}
+            };
             btn.addEventListener('click', function () {
-                if (moved) { moved = false; return; }
                 collPanel.style.display = collPanel.style.display === 'block' ? 'none' : 'block';
                 if (collPanel.style.display === 'block') { collLastRender = Date.now(); collRender(); }
             });
+            gmPinBtn();
+            setInterval(gmPinBtn, 1500);
             document.body.appendChild(collPanel);
             document.body.appendChild(btn);
             collApplyVisibility(); collApplyHit(); collApplyBeauty(); collApplyStage(); collApplyModel(); gmRingApply();
