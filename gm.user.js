@@ -2,10 +2,10 @@
 // @name         [银河奶牛]GM
 // @name:en      Milky Way Idle GM
 // @namespace    http://tampermonkey.net/
-// @version      2.25.0-gm
+// @version      2.26.0-gm
 // @updateURL    https://raw.githubusercontent.com/z8bc/mwi-plugins/main/gm.user.js
 // @downloadURL  https://raw.githubusercontent.com/z8bc/mwi-plugins/main/gm.user.js
-// @description  GM：分赃/出警/升级（食用工具）+利润/市场/资产/生活/挂机管家等模块，全中文界面，官方 UI 风紧凑界面，分赃/出警/升级为官方同款 tab 钉在交战旁，每模块可单独开关，Safari/Addons 兼容
+// @description  GM：分赃/出警/升级（食用工具）+利润/资产/生活等模块，全中文界面，官方 UI 风紧凑界面，分赃/出警/升级为官方同款 tab 钉在交战旁，每模块可单独开关，Safari/Addons 兼容
 // @author       Truth_Light（原作者）/ Muse（拆分与悬浮窗适配）
 // @license      CC-BY-NC-SA-4.0
 // @match        https://www.milkywayidle.com/*
@@ -1560,51 +1560,42 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
     /* ===== 插件合集框架（Muse 新增）=====
        单钩子分发：handleMessage 解析一次后调 collectionDispatch，
        各模块按开关决定是否处理；市场价复用原版 marketData 一份。
-       模块：分赃/出警/升级（食用工具原版）+ 利润预测/资产净值/掉落追踪（自研）。
+       模块：分赃/出警/升级（食用工具原版）+ 利润预测/资产净值（自研）。
        界面简洁：右下角小按钮 + 开关面板。 */
-    var GM_VERSION = '2.25.0';
+    var GM_VERSION = '2.26.0';
     var COLL_MODULES = [
         { id: 'loot',    name: '分赃',     desc: '掉落/期望日入（食用工具）' },
         { id: 'food',    name: '出警',     desc: '食物剩余/消耗（食用工具）' },
         { id: 'levelup', name: '升级',     desc: '战斗技能升级时间' },
         { id: 'profit',  name: '利润预测', desc: '日入/消耗/净利润（税4%）' },
         { id: 'worth',   name: '资产净值', desc: '库存按市场价估值' },
-        { id: 'drops',   name: '掉落追踪', desc: '最近掉落记录' },
-        { id: 'market',  name: '市场比价', desc: '查物品买卖价/价差' },
         { id: 'trend',   name: '资产走势', desc: '净值快照与涨跌' },
-        { id: 'enhance', name: '强化统计', desc: '强化成功/失败记录' },
         { id: 'chest',   name: '开箱记录', desc: '开箱次数与产出估值' },
-        { id: 'foodstock', name: '食物库存', desc: '食物饮料存量预警' },
         { id: 'lifeprofit', name: '生活利润', desc: '各生活行动时均利润(估算)' },
         { id: 'skillring', name: '技能进度圈', desc: '折叠侧栏生活技能小圆圈+百分比' },
-        { id: 'tasks', name: '任务助手', desc: '当前任务进度/奖励估值' },
         { id: 'offline', name: '离线统计', desc: '离线期间库存增减估值' },
-        { id: 'guild', name: '公会信息', desc: '公会只读展示' },
         { id: 'chestexp', name: '开箱期望', desc: '箱子期望值对比市价(重,默认关)', def: false },
         { id: 'labyrinth', name: '迷宫怪物', desc: '怪物属性/掉落期望查询(默认关)', def: false },
         { id: 'model', name: '官方模型', desc: '官方套图放大+光晕舞台呈现人物/怪物(默认开)' },
         { id: 'hit', name: 'HIT连线', desc: '攻击/治疗细弧线常开(默认开)' },
         { id: 'beauty', name: '战斗美化', desc: '连线弹道/受击变色震动/血条延迟/死亡倒下', def: false },
         { id: 'stage', name: '战斗动画', desc: '真实卡片动起来:冲刺命中/受击后退/暴击震/死亡倒下(默认关)', def: false },
-        { id: 'butler', name: '挂机管家', desc: '队列/食物/离线耗尽预警（独有）' },
-        { id: 'diag', name: '诊断条', desc: '战斗页常驻小条:版本/单位数/已画线数(默认关)', def: false }
     ];
     var COLL_GROUPS = [
-        { name: '战斗', ids: ['model','hit','loot','food','levelup','profit','drops','labyrinth','beauty','stage'] },
-        { name: '市场', ids: ['market','chestexp','chest','enhance'] },
+        { name: '战斗', ids: ['model','hit','loot','food','levelup','profit','labyrinth','beauty','stage'] },
+        { name: '市场', ids: ['chestexp','chest'] },
         { name: '资产', ids: ['worth','trend','offline'] },
-        { name: '生活', ids: ['lifeprofit','skillring','foodstock','tasks'] },
-        { name: '工具', ids: ['butler','guild','diag'] }
+        { name: '生活', ids: ['lifeprofit','skillring'] },
     ];
-    var COLL_ICONS = { loot:'💰', food:'🍗', levelup:'⬆️', profit:'📈', worth:'🏦', drops:'🎁',
-        market:'⚖️', trend:'📊', enhance:'🔨', chest:'📦', foodstock:'🧀', lifeprofit:'🌾',
-        tasks:'📋', skillring:'⭕', offline:'🌙', guild:'🏰', diag:'📟', chestexp:'🧮', labyrinth:'👾', hit:'🎯', model:'👑', beauty:'✨', stage:'🎭', butler:'🔔' };
-    var COLL_VIEWS = { profit:1, worth:1, drops:1, market:1, trend:1, enhance:1, chest:1,
-        foodstock:1, lifeprofit:1, skillring:1, tasks:1, offline:1, guild:1, chestexp:1, labyrinth:1, butler:1, beauty:1, stage:1, hit:1, model:1 };
+    var COLL_ICONS = { loot:'💰', food:'🍗', levelup:'⬆️', profit:'📈', worth:'🏦', trend:'📊', chest:'📦', lifeprofit:'🌾',
+        skillring:'⭕', offline:'🌙', chestexp:'🧮', labyrinth:'👾', hit:'🎯', model:'👑', beauty:'✨', stage:'🎭', };
+    var COLL_VIEWS = { profit:1, worth:1, trend:1, chest:1,
+        lifeprofit:1, skillring:1, offline:1, chestexp:1, labyrinth:1, beauty:1, stage:1, hit:1, model:1 };
     var collOn = {};
     try { collOn = JSON.parse(localStorage.getItem('mwi_collection_modules') || '{}'); } catch (e) {}
     COLL_MODULES.forEach(function (m) { if (collOn[m.id] === undefined) collOn[m.id] = m.def !== false; });
-    try { if (!localStorage.getItem('gm_diag_off_v214')) { collOn.diag = false; localStorage.setItem('gm_diag_off_v214', '1'); } } catch (e) {}
+    ['guild','butler','diag','foodstock','tasks','enhance','market','drops'].forEach(function(k){delete collOn[k];});
+    try{localStorage.removeItem('mwi_collection_enhance');localStorage.removeItem('gm_diag_off_v214');}catch(e){}
     window.__mwiCollOn = function (id) { return !!collOn[id]; };
     function collSave() {
         try { localStorage.setItem('mwi_collection_modules', JSON.stringify(collOn)); } catch (e) {}
@@ -1614,18 +1605,14 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
     var collInv = null;            // hrid|enh -> count
     var collInvNames = {};         // key -> 显示名
     var collProfit = { start: Date.now(), income: 0, cost: 0, rows: {} };
-    var collDrops = [];            // {t, name, count, value}
     // ---- 第二批模块状态（自研）----
     var collTrend = [];            // {t, v} 净值快照
-    var collEnhance = { ok: 0, fail: 0, log: [] };
     var collChest = { total: 0, value: 0, log: [] };
     try { collTrend = JSON.parse(localStorage.getItem('mwi_collection_trend') || '[]'); } catch (e) {}
-    try { var _ce = JSON.parse(localStorage.getItem('mwi_collection_enhance') || 'null'); if (_ce) collEnhance = _ce; } catch (e) {}
     try { var _cc = JSON.parse(localStorage.getItem('mwi_collection_chest') || 'null'); if (_cc) collChest = _cc; } catch (e) {}
     function collSaveBatch2() {
         try {
             localStorage.setItem('mwi_collection_trend', JSON.stringify(collTrend.slice(-200)));
-            localStorage.setItem('mwi_collection_enhance', JSON.stringify(collEnhance));
             localStorage.setItem('mwi_collection_chest', JSON.stringify(collChest));
         } catch (e) {}
     }
@@ -1702,7 +1689,7 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
         defense:'防御', magic:'魔法', ranged:'远程', combat:'战斗', total:'总等级' };
     var GM_WORD_CN = { azure:'蔚蓝', verdant:'翠绿', crimson:'绛红', celestial:'天界', holy:'神圣',
         arcane:'秘法', sinister:'阴森', chimerical:'奇幻', enchanted:'附魔', pirate:'海盗',
-        labyrinth:'迷宫', guild:'公会', task:'任务', basic:'基础', advanced:'高级', expert:'专家',
+        labyrinth:'迷宫', task:'任务', basic:'基础', advanced:'高级', expert:'专家',
         super:'超级', ultra:'究极', small:'小', medium:'中', large:'大', wooden:'木', iron:'铁',
         steel:'钢', golden:'金', silver:'银', crystal:'水晶', granite:'花岗岩', magnet:'磁力',
         stalactite:'钟乳石', goblin:'哥布林', wizard:'巫师', bear:'熊', cat:'猫', rabbit:'兔',
@@ -1769,7 +1756,6 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
 
 
     // ---- 第三批模块（自研，模仿热门插件功能，接官方客户端数据+市场价）----
-    var collInitRaw = null;        // 最近 init 包（任务/公会防御式解析用）
     var collOffline = null;        // {gapMin, income, cost, rows}
     var collLifeCache = null;      // {t, rows} 生活利润缓存
     function collPick(obj, names) {
@@ -1856,56 +1842,6 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
             else if (v && typeof v === 'object' && !Array.isArray(v)) collFindArrays(v, re, depth + 1, out);
         });
         return out;
-    }
-    function collQuestRows() {
-        if (!collInitRaw) return null;
-        var found = collFindArrays(collInitRaw, /quest|task/i, 0, []);
-        var rows = [], diag = [];
-        found.forEach(function (f) {
-            diag.push('任务数据' + (Array.isArray(f.value) ? '（' + f.value.length + ' 条）' : '（对象）'));
-            var arr = Array.isArray(f.value) ? f.value : [f.value];
-            arr.forEach(function (q) {
-                if (!q || typeof q !== 'object') return;
-                var hrid = collPick(q, ['questHrid', 'taskHrid', 'hrid', 'quest_hrid', 'task_hrid', 'questId', 'taskId']);
-                var detail = null;
-                try {
-                    var qm = init_Client_Data.questDetailMap || init_Client_Data.taskDetailMap || {};
-                    detail = hrid ? qm[hrid] : null;
-                } catch (e) {}
-                var name = collPick(q, ['name', 'title']) || (detail && detail.name)
-                    || (hrid ? hrid.replace(/^\/(quests|tasks)\//, '').replace(/_/g, ' ') : null);
-                if (name) name = gmCnName(name, '任务');
-                if (!name) return;
-                var prog = collPick(q, ['progress', 'currentCount', 'count', 'completedCount', 'current', 'doneCount', 'progressCount']);
-                var total = collPick(q, ['total', 'target', 'requiredCount', 'goalCount'])
-                    || (detail && collPick(detail, ['requiredCount', 'total', 'count']));
-                var rewards = collItemList(collPick(q, ['rewards', 'rewardItems', 'reward'])
-                    || (detail && collPick(detail, ['rewards', 'rewardItems', 'reward'])));
-                var rewardValue = 0;
-                rewards.forEach(function (r) {
-                    rewardValue += r.hrid === '/items/coin' ? r.count : collPrice(r.hrid, 'bid') * 0.96 * r.count;
-                });
-                rows.push({ name: name, prog: prog, total: total, rewardValue: rewardValue,
-                            rewardNames: rewards.map(function (r) { return collName(r.hrid) + '×' + r.count; }).join('、') });
-            });
-        });
-        return { rows: rows, diag: diag };
-    }
-    function collGuildInfo() {
-        if (!collInitRaw) return null;
-        var found = collFindArrays(collInitRaw, /guild/i, 0, []);
-        var info = {}, diag = [];
-        found.forEach(function (f) {
-            diag.push('公会数据');
-            var v = Array.isArray(f.value) ? f.value[0] : f.value;
-            if (v && typeof v === 'object') {
-                ['name', 'level', 'memberCount', 'members', 'experience', 'exp', 'id', 'guildHrid', 'hrid', 'guildName', 'guildLevel', 'member_count'].forEach(function (k) {
-                    if (info[k] === undefined && v[k] !== undefined && typeof v[k] !== 'object') info[k] = v[k];
-                    if (k === 'members' && Array.isArray(v[k])) info.memberCount = v[k].length;
-                });
-            }
-        });
-        return { info: info, diag: diag };
     }
     function collOfflineDiff(nowInv) {
         // 与上次保存的库存快照对差（离线统计）
@@ -2019,70 +1955,6 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
     }
     // === BATCH4 END ===
 
-    // ---- GM 独有：挂机管家（队列/食物/离线耗尽统一预警）----
-    // 现有插件只有空队列浏览器通知（Toolasha，Safari 不可用）；这里用官方
-    // characterActions + actionDetailMap 算队列耗尽时间，结合食物库存与
-    // 10 小时离线 cap，统一倒计时并在页面内毛玻璃横幅预警。
-    function collButlerInfo() {
-        var info = { queueSec: null, queueCount: 0, actions: [], foodLow: [], diag: [] };
-        try {
-            var acts = collInitRaw && (collInitRaw.characterActions || collInitRaw.actions || collInitRaw.actionQueue);
-            if (Array.isArray(acts)) {
-                var map = (typeof init_Client_Data !== 'undefined' && init_Client_Data.actionDetailMap) || {};
-                var total = 0, ok = true;
-                acts.forEach(function (a) {
-                    if (!a) return;
-                    var hrid = a.actionHrid || a.hrid || '';
-                    var cnt = a.count !== undefined ? a.count : (a.maxCount !== undefined ? a.maxCount : 1);
-                    var det = map[hrid];
-                    var sec = det ? collActionSeconds(det) : 0;
-                    if (hrid.indexOf('/actions/combat/') === 0) sec = 0; // 战斗时长不定，不计入
-                    if (!sec && hrid.indexOf('/actions/combat/') !== 0) ok = false;
-                    total += sec * cnt;
-                    info.actions.push({ name: gmCnName((det && det.name) || hrid.replace('/actions/', '').replace(/_/g, ' '), '行动'), count: cnt, sec: sec * cnt });
-                });
-                info.queueCount = acts.length;
-                if (ok && acts.length) info.queueSec = total;
-                if (!acts.length) info.diag.push('队列为空');
-            } else info.diag.push('未读到行动队列');
-        } catch (e) { info.diag.push('解析异常'); }
-        try {
-            if (collInv) Object.keys(collInv).forEach(function (k) {
-                var hrid = k.split('|')[0];
-                if (/food|drink|tea|coffee|cheese|cake|yogurt|gummy/.test(hrid) && collInv[k] > 0 && collInv[k] < 50)
-                    info.foodLow.push({ name: collInvNames[k] || collName(hrid), count: collInv[k] });
-            });
-        } catch (e) {}
-        info.foodLow.sort(function (a, b) { return a.count - b.count; });
-        return info;
-    }
-    function collFmtDur(sec) {
-        if (sec === null || sec === undefined || !isFinite(sec)) return '未知';
-        var h = Math.floor(sec / 3600), m = Math.round((sec % 3600) / 60);
-        return h > 0 ? h + ' 小时 ' + m + ' 分' : m + ' 分钟';
-    }
-    var collButlerAlerted = 0;
-    function collButlerCheck() {
-        if (!collOn.butler) return;
-        try {
-            var info = collButlerInfo();
-            var warn = null;
-            if (info.queueSec !== null && info.queueSec < 1800 && info.queueCount > 0)
-                warn = '⏰ 挂机管家：行动队列约 ' + collFmtDur(info.queueSec) + ' 后耗尽，记得续队列';
-            else if (info.queueSec !== null && info.queueSec > 10 * 3600)
-                warn = '🌙 挂机管家：队列超过 10 小时离线 上限，超出部分离线不跑';
-            if (warn && Date.now() - collButlerAlerted > 30 * 60 * 1000) {
-                collButlerAlerted = Date.now();
-                var bar = document.createElement('div');
-                bar.className = 'gm-alert';
-                bar.textContent = warn;
-                bar.onclick = function () { bar.remove(); };
-                document.body.appendChild(bar);
-                setTimeout(function () { try { bar.remove(); } catch (e) {} }, 12000);
-                if (navigator.vibrate) navigator.vibrate(60);
-            }
-        } catch (e) {}
-    }
 
     /* ===== 战斗美化：纯 CSS/Canvas，无图片 =====
        机制参考现成插件（学机制、自研实现，未抄代码）：
@@ -3020,7 +2892,7 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
                     try { glow.remove(); path.remove(); defs.remove(); } catch (e) {}
                 }, 380);
             }, 520);
-            gmDiagUpdate();
+           
         } catch (e) {}
     }
     function gmTrackerUnitEl(side, idx) {
@@ -3066,7 +2938,7 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
                 gmTracker.pMP = obj.players.map(function (m) { return m.currentManapoints; });
                 gmTracker.pDmg = obj.players.map(function (m) { return m.damageSplatCounter; });
                 gmTracker.msgs++;
-                gmDiagUpdate();
+               
             } else if (obj.type === 'battle_updated' && gmTracker.mHP.length) {
                 gmTracker.updates++;
                 var mMap = obj.mMap || {}, pMap = obj.pMap || {};
@@ -3123,28 +2995,6 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
                 if (hurtMonster && pSteal.from !== null) gmTrackerLine(pSteal.from, pSteal.from, pSteal.hpDiff);
                 if (hurtPlayer && mSteal.from !== null) gmTrackerLine(mSteal.from, mSteal.from, mSteal.hpDiff, true);
             }
-        } catch (e) {}
-    }
-    /* 诊断条：战斗页常驻，截图即可定位（版本/单位数/已画线数/消息数） */
-    function gmDiagUpdate() {
-        try {
-            var el = document.getElementById('gm-diag-bar');
-            if (!collOn.diag) { if (el) el.remove(); return; }
-            var units = gmFindUnits();
-            if (!units.length) { if (el) el.style.display = 'none'; return; }
-            if (!el) {
-                el = document.createElement('div');
-                el.id = 'gm-diag-bar';
-                el.style.cssText = 'position:fixed;left:8px;bottom:96px;z-index:2147483002;' +
-                    'pointer-events:none;background:rgba(10,14,34,.82);color:#cfe0ff;' +
-                    'border:1px solid rgba(125,196,255,.55);border-radius:999px;' +
-                    'padding:3px 10px;font-size:11px;font-weight:700;' +
-                    'font-family:-apple-system,system-ui,sans-serif';
-                document.body.appendChild(el);
-            }
-            el.style.display = 'block';
-            el.textContent = 'GM v' + GM_VERSION + ' · 单位' + units.length +
-                ' · 线' + gmTracker.lines + ' · 战' + gmTracker.msgs + '/' + gmTracker.updates;
         } catch (e) {}
     }
 
@@ -3536,7 +3386,7 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
     }
     function collApplyHit(preview) {
         try {
-            gmDiagUpdate();
+           
             if (!collOn.hit) {
                 if (gmHit.obs) { gmHit.obs.disconnect(); gmHit.obs = null; }
                 if (gmHit.timer) { clearInterval(gmHit.timer); gmHit.timer = 0; }
@@ -3567,7 +3417,7 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
                 });
                 gmHit.obs.observe(document.body, { childList: true, subtree: true, characterData: true });
             }
-            if (!gmHit.timer) gmHit.timer = setInterval(function () { gmCheckHp(); gmHitToast(); gmDiagUpdate(); }, 200);
+            if (!gmHit.timer) gmHit.timer = setInterval(function () { gmCheckHp(); gmHitToast(); }, 200);
             gmCheckHp(); gmHitToast();
             if (preview) gmBeautyPreview();
         } catch (e) {}
@@ -3820,7 +3670,6 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
         if (collOn.stage && obj.type && /battle|combat/i.test(obj.type)) { try { gmStageScanMsg(obj, 0); } catch (e) {} }
         var items = null;
         if (obj.type === 'init_character_data') {
-            if (collOn.tasks || collOn.guild || collOn.butler) collInitRaw = obj;
             if (Array.isArray(obj.characterItems)) items = obj.characterItems;
         }
         else if (obj.type === 'character_items_updated' && Array.isArray(obj.characterItems)) items = obj.characterItems;
@@ -3832,7 +3681,7 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
             now[k] = (now[k] || 0) + (it.count || 0);
             collInvNames[k] = collName(it.itemHrid);
         });
-        if (collInv && (collOn.profit || collOn.drops || collOn.enhance || collOn.chest)) {
+        if (collInv && (collOn.profit || collOn.chest)) {
             var keys = {};
             Object.keys(now).forEach(function (k) { keys[k] = 1; });
             Object.keys(collInv).forEach(function (k) { keys[k] = 1; });
@@ -3856,41 +3705,8 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
                     }
                     changed = true;
                 }
-                if (collOn.drops && d > 0) {
-                    collDrops.unshift({ t: Date.now(), name: collInvNames[k] || collName(hrid),
-                        count: d, value: hrid === '/items/coin' ? d : collPrice(hrid, 'bid') * 0.96 * d });
-                    if (collDrops.length > 60) collDrops.length = 60;
-                }
             });
             if (changed) collSaveProfit();
-            // 强化统计：同物品低强化减少+高强化增加=成功；强化件减少无对应增加=失败(近似)
-            if (collOn.enhance) {
-                var byHrid = {};
-                Object.keys(deltas).forEach(function (k) {
-                    if (!deltas[k]) return;
-                    var pp = k.split('|');
-                    (byHrid[pp[0]] = byHrid[pp[0]] || []).push({ enh: +pp[1], d: deltas[k] });
-                });
-                Object.keys(byHrid).forEach(function (hrid) {
-                    var ups = byHrid[hrid].filter(function (x) { return x.d > 0 && x.enh > 0; });
-                    var downs = byHrid[hrid].filter(function (x) { return x.d < 0; });
-                    ups.forEach(function (u) {
-                        var src = downs.filter(function (x) { return x.enh === u.enh - 1; })[0];
-                        if (src) {
-                            collEnhance.ok += u.d;
-                            collEnhance.log.unshift({ t: Date.now(), name: collName(hrid), from: u.enh - 1, to: u.enh, ok: true });
-                        }
-                    });
-                    downs.forEach(function (dn) {
-                        if (dn.enh > 0 && !ups.some(function (u) { return u.enh === dn.enh + 1; })
-                            && !byHrid[hrid].some(function (x) { return x.d > 0 && x.enh === dn.enh; })) {
-                            collEnhance.fail += -dn.d;
-                            collEnhance.log.unshift({ t: Date.now(), name: collName(hrid), from: dn.enh, to: dn.enh, ok: false });
-                        }
-                    });
-                });
-                if (collEnhance.log.length > 50) collEnhance.log.length = 50;
-            }
             // 开箱记录：箱子类物品减少，产出按本轮正增量估值
             if (collOn.chest) {
                 var gainValue = 0;
@@ -3913,7 +3729,7 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
                 });
                 if (collChest.log.length > 50) collChest.log.length = 50;
             }
-            if (collOn.enhance || collOn.chest) collSaveBatch2();
+            if (collOn.chest) collSaveBatch2();
         }
         if (obj.type === 'init_character_data' && collOn.offline && !collOffline) collOfflineDiff(now);
         collInv = now;
@@ -4017,32 +3833,6 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
                     html += collRow(gmCnName(r.name, '未知物品') + ' ×' + r.count.toLocaleString(), collFmt(r.value));
                 });
             }
-        } else if (collView === 'drops') {
-            html += '<div style="font-weight:700;margin-bottom:6px">掉落追踪 <button data-coll-view="modules" class="coll-chip" style="float:right">返回</button></div>';
-            if (!collDrops.length) html += '<div style="color:#f2d38a">暂无记录，进战斗打一会儿再看。</div>';
-            collDrops.slice(0, 20).forEach(function (d) {
-                html += collRow(new Date(d.t).toLocaleTimeString() + ' ' + gmCnName(d.name, '未知物品') + ' ×' + d.count,
-                    collFmt(d.value), '#8df0a8');
-            });
-        } else if (collView === 'market') {
-            html += '<div style="font-weight:700;margin-bottom:6px">市场比价 <button data-coll-view="modules" class="coll-chip" style="float:right">返回</button></div>';
-            html += '<input id="coll-market-q" placeholder="输入物品名（中/英文）" value="' + (window.__collMarketQ || '') + '" '
-                + 'style="width:100%;box-sizing:border-box;background:rgba(30,40,84,.6);color:#eef2ff;border:1px solid rgba(170,190,255,.4);border-radius:8px;padding:5px 8px;font-size:12.5px;margin-bottom:8px">';
-            var q = (window.__collMarketQ || '').trim().toLowerCase();
-            if (!marketData || !marketData.market) html += '<div style="color:#f2d38a">市场价还没拉到，稍等或刷新。</div>';
-            else if (!q) html += '<div style="color:rgba(205,216,255,.62)">输入关键词查买单/卖单/价差。</div>';
-            else {
-                var hits = Object.keys(marketData.market).filter(function (n) {
-                    return n.toLowerCase().indexOf(q) > -1 || gmCnName(n, '').indexOf(q) > -1;
-                }).slice(0, 15);
-                if (!hits.length) html += '<div style="color:#f2d38a">没找到，换个关键词。</div>';
-                hits.forEach(function (n) {
-                    var e = marketData.market[n];
-                    var spread = (e.ask > 0 && e.bid > 0) ? ((e.ask - e.bid) / e.bid * 100).toFixed(1) + '%' : '-';
-                    html += '<div style="padding:4px 0;border-bottom:1px solid rgba(170,190,255,.18)"><div>' + gmCnName(n, '未知物品') + '</div>'
-                        + '<div style="color:rgba(205,216,255,.62);font-size:12px">买单 ' + collFmt(e.bid) + ' · 卖单 ' + collFmt(e.ask) + ' · 价差 ' + spread + '</div></div>';
-                });
-            }
         } else if (collView === 'trend') {
             html += '<div style="font-weight:700;margin-bottom:6px">资产走势 <button data-coll-view="modules" class="coll-chip" style="float:right">返回</button></div>';
             if (collTrend.length < 2) html += '<div style="color:#f2d38a">快照积累中（每10分钟一条），过会儿再看。</div>';
@@ -4062,18 +3852,6 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
                     html += collRow(new Date(x.t).toLocaleString(), collFmt(x.v));
                 });
             }
-        } else if (collView === 'enhance') {
-            html += '<div style="font-weight:700;margin-bottom:6px">强化统计 <button data-coll-view="modules" class="coll-chip" style="float:right">返回</button></div>';
-            var tot = collEnhance.ok + collEnhance.fail;
-            html += collRow('成功', collEnhance.ok, '#8df0a8');
-            html += collRow('失败(近似)', collEnhance.fail, '#ff9d9d');
-            html += collRow('成功率', tot ? (collEnhance.ok / tot * 100).toFixed(1) + '%' : '-');
-            html += '<div style="color:rgba(205,216,255,.62);font-size:11px;margin:6px 0">按库存强化等级变化推断，买卖强化件会干扰。</div>';
-            collEnhance.log.slice(0, 15).forEach(function (x) {
-                html += collRow(new Date(x.t).toLocaleTimeString() + ' ' + gmCnName(x.name, '未知物品') + ' +' + x.from + (x.ok ? '→+' + x.to : ''),
-                    x.ok ? '成功' : '失败', x.ok ? '#8df0a8' : '#ff9d9d');
-            });
-            html += '<button id="coll-enhance-reset" class="coll-chip" style="margin-top:8px">清空记录</button>';
         } else if (collView === 'chest') {
             html += '<div style="font-weight:700;margin-bottom:6px">开箱记录 <button data-coll-view="modules" class="coll-chip" style="float:right">返回</button></div>';
             html += collRow('累计开箱', collChest.total);
@@ -4083,26 +3861,6 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
                 html += collRow(new Date(x.t).toLocaleTimeString() + ' ' + gmCnName(x.name, '未知物品') + ' ×' + x.count, collFmt(x.value), '#8df0a8');
             });
             html += '<button id="coll-chest-reset" class="coll-chip" style="margin-top:8px">清空记录</button>';
-        } else if (collView === 'foodstock') {
-            html += '<div style="font-weight:700;margin-bottom:6px">食物库存 <button data-coll-view="modules" class="coll-chip" style="float:right">返回</button></div>';
-            if (!collInv) html += '<div style="color:#f2d38a">还没读到库存：刷新游戏页后看。</div>';
-            else {
-                var foods = [];
-                Object.keys(collInv).forEach(function (k) {
-                    var hrid = k.split('|')[0];
-                    var detail = (typeof init_Client_Data !== 'undefined' && init_Client_Data.itemDetailMap)
-                        ? init_Client_Data.itemDetailMap[hrid] : null;
-                    if (detail && detail.consumableDetail) {
-                        foods.push({ name: collInvNames[k] || collName(hrid), count: collInv[k] });
-                    }
-                });
-                if (!foods.length) html += '<div style="color:#f2d38a">库存里没识别到食物/饮料。</div>';
-                foods.sort(function (a, b) { return a.count - b.count; }).slice(0, 20).forEach(function (f) {
-                    html += collRow(gmCnName(f.name, '未知物品'), '×' + f.count.toLocaleString() + (f.count < 50 ? ' ⚠️低' : ''),
-                        f.count < 50 ? '#ff9d9d' : '#fff');
-                });
-            }
-
         } else if (collView === 'lifeprofit') {
             html += '<div style="font-weight:700;margin-bottom:6px">生活利润 <button data-coll-view="modules" class="coll-chip" style="float:right">返回</button></div>';
             html += '<input id="coll-life-q" placeholder="按技能/行动名筛选（如 挤奶）" value="' + (window.__collLifeQ || '') + '" '
@@ -4120,24 +3878,6 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
                     + (r.priced ? '' : ' · 部分无价(估算)') + '</div></div>';
             });
             html += '<div style="color:rgba(205,216,255,.62);font-size:11px;margin-top:6px">按官方行动数据+市场价估算（产出扣4%税），未计茶/工具/效率加成，实际更高。</div>';
-        } else if (collView === 'tasks') {
-            html += '<div style="font-weight:700;margin-bottom:6px">任务助手 <button data-coll-view="modules" class="coll-chip" style="float:right">返回</button></div>';
-            var tq = collQuestRows();
-            if (!tq) html += '<div style="color:#f2d38a">还没读到任务数据：刷新游戏页后看。</div>';
-            else if (!tq.rows.length) {
-                html += '<div style="color:#f2d38a">没解析出任务。诊断字段：' + (tq.diag.join('、') || '无任务字段')
-                    + '。把这行截图发回来就能对字段。</div>';
-            } else {
-                tq.rows.slice(0, 20).forEach(function (r) {
-                    var prog = (r.prog !== undefined && r.total) ? r.prog + '/' + r.total
-                        : (r.prog !== undefined ? '进度 ' + r.prog : '');
-                    html += '<div style="padding:4px 0;border-bottom:1px solid rgba(170,190,255,.18)"><div>' + r.name
-                        + (prog ? ' <span style="color:#f2d38a">' + prog + '</span>' : '') + '</div>'
-                        + (r.rewardNames ? '<div style="color:rgba(205,216,255,.62);font-size:12px">奖励 ' + r.rewardNames
-                            + (r.rewardValue ? ' ≈ <b style="color:#8df0a8">' + collFmt(r.rewardValue) + '</b>' : '') + '</div>' : '')
-                        + '</div>';
-                });
-            }
         } else if (collView === 'offline') {
             html += '<div style="font-weight:700;margin-bottom:6px">离线统计 <button data-coll-view="modules" class="coll-chip" style="float:right">返回</button></div>';
             if (!collOffline) html += '<div style="color:#f2d38a">暂无离线数据：关掉游戏10分钟以上再回来，这里显示离线增减。快照已在记录中。</div>';
@@ -4150,19 +3890,6 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
                 collOffline.rows.forEach(function (r) {
                     html += collRow((r.count >= 0 ? '＋' : '－') + gmCnName(r.name, '未知物品') + ' ×' + Math.abs(r.count).toLocaleString(),
                         collFmt(r.value), r.value >= 0 ? '#8df0a8' : '#ff9d9d');
-                });
-            }
-        } else if (collView === 'guild') {
-            html += '<div style="font-weight:700;margin-bottom:6px">公会信息 <button data-coll-view="modules" class="coll-chip" style="float:right">返回</button></div>';
-            var gi = collGuildInfo();
-            if (!gi) html += '<div style="color:#f2d38a">还没读到公会数据：刷新游戏页后看。</div>';
-            else if (!Object.keys(gi.info).length) {
-                html += '<div style="color:#f2d38a">没解析出公会信息（可能未加入公会）。诊断字段：'
-                    + (gi.diag.join('、') || '无公会字段') + '</div>';
-            } else {
-                var labels = { name: '公会名', level: '等级', memberCount: '成员数', experience: '经验', exp: '经验', id: '编号', guildHrid: '标识', hrid: '标识', guildName: '公会名', guildLevel: '等级', member_count: '成员数', guildMemberCount: '成员数' };
-                Object.keys(gi.info).forEach(function (k) {
-                    html += collRow(labels[k] || '其他', String(gi.info[k]));
                 });
             }
         } else if (collView === 'chestexp') {
@@ -4237,51 +3964,24 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
                 html += collRow(d[1], inf ? ('等级' + inf.level + ' · ' + inf.pct.toFixed(2) + '%') : '暂无数据', inf ? null : '#f2d38a');
             });
             html += '<div class="gm-sub" style="margin-top:8px">折叠侧栏后打开本页看计数：大于 0 说明已挂上；为 0 截图发我排查。百分比按官方经验表计算，获得经验后自动更新。</div>';
-        } else if (collView === 'butler') {
-            html += '<div class="gm-detail-head">🔔 挂机管家 <button data-coll-view="modules" class="coll-chip" style="float:right">返回</button></div>';
-            var bi = collButlerInfo();
-            html += collRow('队列行动数', bi.queueCount + ' 个');
-            html += collRow('队列耗尽倒计时', collFmtDur(bi.queueSec),
-                bi.queueSec !== null && bi.queueSec < 1800 ? '#ff3b30' : null);
-            if (bi.queueSec !== null) {
-                var end = new Date(Date.now() + bi.queueSec * 1000);
-                html += collRow('预计耗尽时刻', end.toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'}));
-                html += collRow('离线 上限（10小时）', bi.queueSec > 36000 ? '⚠️ 超出，超出部分不跑' : '✓ 未超');
-            }
-            bi.actions.slice(0, 8).forEach(function (a) {
-                html += collRow(a.name + ' ×' + a.count, a.sec ? collFmtDur(a.sec) : '战斗/未知');
-            });
-            if (bi.foodLow.length) {
-                html += '<div class="gm-group-name">食物饮料低库存</div>';
-                bi.foodLow.slice(0, 8).forEach(function (f) {
-                    html += collRow(gmCnName(f.name, '未知物品'), f.count + ' 个', '#ff9500');
-                });
-            }
-            if (bi.diag.length) html += '<div class="gm-sub">' + bi.diag.join('；') + '（刷新游戏页后重试）</div>';
-            html += '<div class="gm-sub" style="margin-top:8px">队列剩 &lt;30 分钟或超离线 上限时，页面顶部弹毛玻璃提醒（30 分钟内只提醒一次）。战斗行动时长不定，不计入倒计时。</div>';
         }
         collBody.innerHTML = html;
         collBody.querySelectorAll('[data-coll-toggle]').forEach(function (b) {
             b.onclick = function () {
                 var id = b.getAttribute('data-coll-toggle');
                 collOn[id] = !collOn[id];
-                collSave(); collApplyVisibility(); collApplyHit(id === 'hit' && collOn.hit); collApplyModel(); gmRingApply(); gmDiagUpdate(); collApplyBeauty(id === 'beauty' && collOn.beauty); collApplyStage(id === 'stage' && collOn.stage); collRender();
+                collSave(); collApplyVisibility(); collApplyHit(id === 'hit' && collOn.hit); collApplyModel(); gmRingApply(); collApplyBeauty(id === 'beauty' && collOn.beauty); collApplyStage(id === 'stage' && collOn.stage); collRender();
             };
         });
         collBody.querySelectorAll('[data-coll-view]').forEach(function (b) {
             b.onclick = function () { collView = b.getAttribute('data-coll-view'); collRender(); };
         });
-        var mq = document.getElementById('coll-market-q');
-        if (mq) mq.oninput = function () { window.__collMarketQ = mq.value; collRender();
-            var nq = document.getElementById('coll-market-q'); if (nq) { nq.focus(); nq.setSelectionRange(nq.value.length, nq.value.length); } };
         var lqEl = document.getElementById('coll-life-q');
         if (lqEl) lqEl.oninput = function () { window.__collLifeQ = lqEl.value; collRender();
             var nq2 = document.getElementById('coll-life-q'); if (nq2) { nq2.focus(); nq2.setSelectionRange(nq2.value.length, nq2.value.length); } };
         var monEl = document.getElementById('coll-mon-q');
         if (monEl) monEl.oninput = function () { window.__collMonQ = monEl.value; collRender();
             var nq3 = document.getElementById('coll-mon-q'); if (nq3) { nq3.focus(); nq3.setSelectionRange(nq3.value.length, nq3.value.length); } };
-        var er = document.getElementById('coll-enhance-reset');
-        if (er) er.onclick = function () { collEnhance = { ok: 0, fail: 0, log: [] }; collSaveBatch2(); collRender(); };
         var cr = document.getElementById('coll-chest-reset');
         if (cr) cr.onclick = function () { collChest = { total: 0, value: 0, log: [] }; collSaveBatch2(); collRender(); };
         var hp2 = document.getElementById('coll-hit-preview');
@@ -4407,8 +4107,7 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
             collApplyVisibility(); collApplyHit(); collApplyBeauty(); collApplyStage(); collApplyModel(); gmRingApply();
             setInterval(collApplyVisibility, 1500);
             setInterval(collRenderThrottled, 2000);
-            setInterval(collButlerCheck, 60000);
-        };
+            };
         build();
     }
 
