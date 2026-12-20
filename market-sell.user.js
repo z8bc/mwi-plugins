@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         [银河奶牛]批量市场右填
 // @namespace    http://tampermonkey.net/
-// @version      1.1.0
+// @version      1.2.0
 // @updateURL    https://raw.githubusercontent.com/z8bc/mwi-plugins/main/market-sell.meta.js
 // @downloadURL  https://raw.githubusercontent.com/z8bc/mwi-plugins/main/market-sell.user.js
 // @description  仓库页批量上架：勾选持有物品，右填买单价或左填卖单价，队列逐个跳市场填官方出售表单，税率4%到手预估。只填表单不自动提交，确认出售由你自己点。iPhone 17 Pro 适配。
@@ -46,7 +46,9 @@ function bidOf(hrid, enh) {
   var v = priceMode === "ask" ? e.a : e.b;
   return typeof v === "number" ? v : -1;
 }
-function setStatus(t) { if (statusEl) statusEl.textContent = t; }
+var stage={ui:false,data:false,price:false};
+function stageText(){return "界面"+(stage.ui?"✓":"…")+" 数据"+(stage.data?"✓":"…")+" 价格"+(stage.price?"✓":"…");}
+function setStatus(t) { if (statusEl) statusEl.textContent = t+" · "+stageText(); }
 
 /* ---------- 数据捕获:只听入站消息 ---------- */
 function handleMsg(d) {
@@ -56,10 +58,9 @@ function handleMsg(d) {
     if (type === "init_character_data" && d.characterItems) {
       inv = {};
       d.characterItems.forEach(putItem);
-      renderList();
+      stage.data=true; renderList(); setStatus("v1.2.0");
     } else if (type === "items_updated" && d.endCharacterItems) {
-      d.endCharacterItems.forEach(putItem);
-      renderList();
+      d.endCharacterItems.forEach(putItem); stage.data=true; renderList();
     }
   } catch (e) { /* 单模块隔离 */ }
 }
@@ -100,8 +101,7 @@ function hookWS(win) {
 hookWS(window);
 try { // 页面上下文注入(隔离环境兜底双通道,seen 去重)
   var sc = document.createElement("script");
-  sc.textContent = "(" + hookWS.toString() + ")(window);window.__msellBridge=1;" +
-    "if(!window.__msellRelay){window.__msellRelay=1;var _o=window.WebSocket;}" ;
+  sc.textContent = "(function(){if(window.__msellHooked)return;window.__msellHooked=1;var O=window.WebSocket;function W(u,pr){var ws=pr?new O(u,pr):new O(u);ws.addEventListener('message',function(ev){try{if(typeof ev.data==='string'&&(ev.data.indexOf('init_character_data')>=0||ev.data.indexOf('items_updated')>=0))window.postMessage({__msell:JSON.parse(ev.data)},'*');}catch(e){}});return ws;}W.prototype=O.prototype;W.CONNECTING=O.CONNECTING;W.OPEN=O.OPEN;W.CLOSING=O.CLOSING;W.CLOSED=O.CLOSED;window.WebSocket=W;})();";
   (document.documentElement || document).appendChild(sc);
   sc.remove();
 } catch (e) {}
@@ -124,7 +124,7 @@ function loadPrices() {
   priceAt = Date.now();
   fetch("https://www.milkywayidle.com/game_data/marketplace.json", { cache: "no-store" })
     .then(function (r) { return r.json(); })
-    .then(function (d) { if (d && d.marketData) { prices = d.marketData; renderList(); } })
+    .then(function (d) { if (d && d.marketData) { prices = d.marketData; stage.price=true; renderList(); setStatus("v1.2.0"); } })
     .catch(function () { setStatus("价格拉取失败,稍后重试"); });
 }
 
@@ -206,11 +206,24 @@ function renderQueueBar() {
     .reduce(function (s, x) { return s + x.bid * Math.min(x.count, parseInt(checked[x.key], 10) || x.count) * (1 - TAX); }, 0);
   queueEl.textContent = n ? ("已选 " + n + " 种 · 预估到手 " + fmt(total) + "(税4%)") : "勾选要卖的物品";
 }
-function ensurePanel() {
+var fab=null;
+function ensureFab(){
+  if(!document.body) return;
+  if(fab&&document.contains(fab)) return;
+  fab=document.createElement("button"); fab.id="msell-fab"; fab.textContent="批量上架";
+  fab.style.cssText="position:fixed;right:10px;bottom:calc(118px + env(safe-area-inset-bottom));z-index:9998;background:rgba(20,60,38,.92);border:1px solid rgba(88,180,120,.75);color:#c9f5d8;border-radius:999px;padding:8px 14px;font-size:13px;font-weight:600;box-shadow:0 4px 16px rgba(0,0,0,.45)";
+  fab.addEventListener("click",function(){ ensurePanel(true); if(panel){panel.scrollIntoView({block:"center"}); var hd=panel.querySelector(".hd"); var bd=panel.querySelector(".bd"); if(bd&&bd.style.display==="none"&&hd) hd.click();} });
+  document.body.appendChild(fab);
+}
+function ensurePanel(force) {
+  ensureFab();
   var anchor = document.querySelector('[class*="Inventory_items"]') ||
-    document.querySelector('[class*="Inventory_itemFilterContainer"]');
-  if (!anchor) { if (panel) { panel.remove(); panel = null; } ensureQueueBar(); return; }
-  if (panel && document.contains(panel)) return;
+    document.querySelector('[class*="Inventory_itemFilterContainer"]') ||
+    document.querySelector('[class*="Inventory_inventory"]') ||
+    document.querySelector('[class*="InventoryPanel"]') ||
+    document.querySelector('[class*="Inventory"]');
+  if (!anchor && !force) { ensureQueueBar(); return; }
+  if (panel && document.contains(panel)) { stage.ui=true; return; }
   if (!document.getElementById("msell-css")) {
     var st = document.createElement("style"); st.id = "msell-css"; st.textContent = CSS;
     document.head.appendChild(st);
@@ -229,14 +242,16 @@ function ensurePanel() {
     '<button id="msell-next" class="ghost" style="display:none">填下一个</button></div>' +
     '<div class="hint">流程:在仓库勾选→开始批量上架→自动跳市场逐个填出售表单→你核对自己点官方确认→点底部「填下一个」。插件不自动提交、不发指令。</div>' +
     "</div>";
-  anchor.insertAdjacentElement(anchor.className.indexOf("Inventory_items") >= 0 ? "beforebegin" : "afterend", panel);
+  if(anchor){ anchor.insertAdjacentElement(String(anchor.className).indexOf("Inventory_items") >= 0 ? "beforebegin" : "afterend", panel); }
+  else { panel.style.cssText="position:fixed;left:8px;right:8px;bottom:calc(160px + env(safe-area-inset-bottom));z-index:9999;max-height:55vh;overflow:auto"; document.body.appendChild(panel); }
+  stage.ui=true;
   statusEl = panel.querySelector("#msell-st");
   listEl = panel.querySelector("#msell-list");
   queueEl = panel.querySelector("#msell-q");
   var bd = panel.querySelector(".bd"), open = false;
   panel.querySelector(".hd").addEventListener("click", function () {
     open = !open; bd.style.display = open ? "" : "none";
-    if (open) { loadNames(); loadPrices(); renderList(); setStatus("v1.1.0"); }
+    if (open) { loadNames(); loadPrices(); renderList(); setStatus("v1.2.0"); }
     else setStatus("点开");
   });
   panel.querySelector("#msell-mode-bid").addEventListener("click", function () { priceMode = "bid"; syncMode(); renderList(); });
@@ -388,7 +403,7 @@ function start() {
       if (relevant) schedule();
     }).observe(document.documentElement, { childList: true, subtree: true });
   } catch (e) {}
-  setInterval(schedule, 4000);
+  setInterval(schedule, 2500); ensureFab(); loadPrices();
 }
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
 else start();
