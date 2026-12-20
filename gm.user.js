@@ -2,7 +2,7 @@
 // @name         [银河奶牛]GM
 // @name:en      Milky Way Idle GM
 // @namespace    http://tampermonkey.net/
-// @version      2.33.0-gm
+// @version      2.34.0-gm
 // @updateURL    https://raw.githubusercontent.com/z8bc/mwi-plugins/main/gm.user.js
 // @downloadURL  https://raw.githubusercontent.com/z8bc/mwi-plugins/main/gm.user.js
 // @description  GM：分赃/出警/升级（食用工具）+利润/资产/生活等模块，全中文界面，官方 UI 风紧凑界面，分赃/出警/升级为官方同款 tab 钉在交战旁，每模块可单独开关，Safari/Addons 兼容
@@ -1564,7 +1564,7 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
        各模块按开关决定是否处理；市场价复用原版 marketData 一份。
        模块：分赃/出警/升级（食用工具原版）+ 利润预测/资产净值（自研）。
        界面简洁：右下角小按钮 + 开关面板。 */
-    var GM_VERSION = '2.33.0';
+    var GM_VERSION = '2.34.0';
     var COLL_MODULES = [
         { id: 'loot',    name: '分赃',     desc: '掉落/期望日入（食用工具）' },
         { id: 'food',    name: '出警',     desc: '食物剩余/消耗（食用工具）' },
@@ -4633,7 +4633,7 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
     var GM_INPLACE = {
         worth:{sels:['div[class*="Inventory_items"]','[class*="Inventory_inventory"]'],pos:'before',open:1},
         trend:{sels:['div[class*="Inventory_items"]','[class*="Inventory_inventory"]'],pos:'before',open:1},
-        invtools:{sels:['div[class*="Inventory_items"]','[class*="Inventory_inventory"]'],pos:'before',open:1},
+        invtools:{sels:['div[class*="Inventory_items"]','[class*="Inventory_inventory"]'],pos:'before',open:0},
         gearscore:{sels:['div[class*="Inventory_items"]','[class*="Inventory_inventory"]'],pos:'before',open:0},
         marketavg:{sels:['[class*="MarketplacePanel_itemFilterContainer"]','[class*="MarketplacePanel_header"]'],pos:'after',open:1},
         markettools:{sels:['[class*="MarketplacePanel_itemFilterContainer"]','[class*="MarketplacePanel_header"]'],pos:'after',open:0},
@@ -4755,6 +4755,7 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
             if(card.contains(document.activeElement) && document.activeElement.tagName==='INPUT' && !force) return;
             try{
                 var html=gmModuleHtml(id).replace(/<div class="gm-detail-head">[\s\S]*?<\/div>/,'').replace(/<div style="font-weight:700;margin-bottom:6px">[^<]*<\/div>/,'');
+                if(!html || html.replace(/<[^>]+>/g,'').trim().length<4) html='<div style="color:#f2d38a;padding:4px 0">数据加载中…几秒后自动刷新</div>';
                 if(html!==card._gmHtml){ card.querySelector('.gm-inplace-body').innerHTML=html; card._gmHtml=html; gmInplaceBind(card); }
             }catch(e){}
         });
@@ -4829,7 +4830,7 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
                 '.gm-inplace{display:block;grid-column:1/-1;flex:0 0 100%;margin:.25rem 0;padding:5px 8px;border:1px solid rgba(255,255,255,.12);border-radius:7px;background:rgba(0,0,0,.18);color:var(--color-text-primary,#f3f5f7);font-family:inherit;font-size:.875rem;line-height:1.35;text-align:left;box-sizing:border-box;max-width:100%}',
                 '.gm-inplace-head{font-weight:600;font-size:.875rem;padding:2px 0;cursor:pointer}',
                 '.gm-inplace-fold{float:right;font-weight:400;font-size:.78rem;color:var(--color-text-secondary,#aeb5c0)}',
-                '.gm-inplace-body{max-height:260px;overflow-y:auto;font-size:.8125rem}',
+                '.gm-inplace-body{max-height:170px;overflow-y:auto;font-size:.8125rem}',
                 '.coll-chip{background:rgba(255,255,255,.14);color:#fff;border:.5px solid rgba(255,255,255,.22);',
                 'border-radius:999px;padding:4px 13px;cursor:pointer;font-size:11.5px;font-weight:600}',
                 '.coll-chip:active{background:rgba(255,255,255,.26)}'
@@ -5734,13 +5735,11 @@ function processCombatConsumables(obj) {
     // 绿色细环完整环绕技能图标，百分比小药丸压在环底；整体不超出折叠侧栏
     function gmRingBadgeHtml(pct, size, level) {
         var half = size / 2, r = half - 2, c = 2 * Math.PI * r, off = c * (1 - pct / 100);
-        return '<svg width="' + size + '" height="' + size + '" viewBox="0 0 ' + size + ' ' + size + '" style="display:block;transform:rotate(-90deg);filter:drop-shadow(0 0 3px rgba(46,230,140,.45))">'
+        return (level ? '<span style="display:block;text-align:center;font-size:8px;font-weight:700;color:#fff;line-height:1.25;white-space:nowrap;text-shadow:0 1px 2px #000">Lv' + level + '</span>' : '')
+            + '<svg width="' + size + '" height="' + size + '" viewBox="0 0 ' + size + ' ' + size + '" style="display:block;margin:0 auto;transform:rotate(-90deg);filter:drop-shadow(0 0 3px rgba(46,230,140,.45))">'
             + '<circle cx="' + half + '" cy="' + half + '" r="' + r + '" fill="none" stroke="rgba(255,255,255,.16)" stroke-width="2"/>'
             + '<circle cx="' + half + '" cy="' + half + '" r="' + r + '" fill="none" stroke="#2ee68c" stroke-width="2" stroke-linecap="round" stroke-dasharray="' + c.toFixed(1) + '" stroke-dashoffset="' + off.toFixed(1) + '"/></svg>'
-            + '<span style="position:absolute;left:50%;bottom:-1px;transform:translateX(-50%);font-size:8px;font-weight:700;'
-            + 'color:#8ff5bc;background:rgba(8,20,16,.88);border:1px solid rgba(46,230,140,.45);border-radius:999px;'
-            + 'padding:0 3px;line-height:1.35;white-space:nowrap;letter-spacing:-.2px">' + pct.toFixed(1) + '%</span>'
-            + (level ? '<span style="position:absolute;left:50%;top:0px;transform:translateX(-50%);font-size:7.5px;z-index:2;font-weight:700;color:#fff;background:rgba(28,28,32,.82);border:.5px solid rgba(255,255,255,.35);border-radius:999px;padding:0 3px;line-height:1.35;white-space:nowrap">Lv' + level + '</span>' : '');
+            + '<span style="display:block;text-align:center;font-size:8.5px;font-weight:700;color:#8ff5bc;line-height:1.25;white-space:nowrap;letter-spacing:-.2px;text-shadow:0 1px 2px #000">' + pct.toFixed(1) + '%</span>';
     }
     function gmRingApply() {
         try {
@@ -5791,12 +5790,11 @@ function processCombatConsumables(obj) {
                 if (!icon) { if (badge) badge.remove(); return; }
                 var iRect = icon.getBoundingClientRect();
                 // 环径：图标外扩一圈，但不超过行宽/行高太多，保证不溢出侧栏被裁
-                var size = Math.round(Math.max(34, Math.min(42, Math.max(iRect.width, iRect.height) + 13,
-                    rowRect.width - 2, rowRect.height + 6)));
+                var size = Math.round(Math.max(28, Math.min(34, Math.max(iRect.width, iRect.height) + 8, rowRect.width - 4)));
                 var cx = iRect.left - rowRect.left + iRect.width / 2;
                 var cy = iRect.top - rowRect.top + iRect.height / 2;
                 var left = Math.max(0, Math.min(rowRect.width - size, cx - size / 2));
-                var top = Math.max(-3, Math.min(rowRect.height - size + 3, cy - size / 2));
+                var top = cy - (size + 20) / 2;
                 if (!badge) {
                     badge = document.createElement('div');
                     badge.className = 'gm-skill-ring';
@@ -5804,7 +5802,7 @@ function processCombatConsumables(obj) {
                     row.appendChild(badge);
                 }
                 badge.style.cssText = 'position:absolute;left:' + left.toFixed(1) + 'px;top:' + top.toFixed(1) + 'px;'
-                    + 'width:' + size + 'px;height:' + size + 'px;z-index:9999;pointer-events:none;'
+                    + 'width:' + Math.max(size,36) + 'px;height:' + (size + 20) + 'px;z-index:9999;pointer-events:none;'
                     + 'font-family:-apple-system,system-ui,sans-serif';
                 var key = info.pct.toFixed(2) + '|' + info.level + '|' + size;
                 if (badge.getAttribute('data-pct') !== key) {
