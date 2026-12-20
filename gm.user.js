@@ -2,7 +2,7 @@
 // @name         [银河奶牛]GM
 // @name:en      Milky Way Idle GM
 // @namespace    http://tampermonkey.net/
-// @version      2.34.0-gm
+// @version      2.35.0-gm
 // @updateURL    https://raw.githubusercontent.com/z8bc/mwi-plugins/main/gm.user.js
 // @downloadURL  https://raw.githubusercontent.com/z8bc/mwi-plugins/main/gm.user.js
 // @description  GM：分赃/出警/升级（食用工具）+利润/资产/生活等模块，全中文界面，官方 UI 风紧凑界面，分赃/出警/升级为官方同款 tab 钉在交战旁，每模块可单独开关，Safari/Addons 兼容
@@ -1564,7 +1564,7 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
        各模块按开关决定是否处理；市场价复用原版 marketData 一份。
        模块：分赃/出警/升级（食用工具原版）+ 利润预测/资产净值（自研）。
        界面简洁：右下角小按钮 + 开关面板。 */
-    var GM_VERSION = '2.34.0';
+    var GM_VERSION = '2.35.0';
     var COLL_MODULES = [
         { id: 'loot',    name: '分赃',     desc: '掉落/期望日入（食用工具）' },
         { id: 'food',    name: '出警',     desc: '食物剩余/消耗（食用工具）' },
@@ -4833,7 +4833,25 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
                 '.gm-inplace-body{max-height:170px;overflow-y:auto;font-size:.8125rem}',
                 '.coll-chip{background:rgba(255,255,255,.14);color:#fff;border:.5px solid rgba(255,255,255,.22);',
                 'border-radius:999px;padding:4px 13px;cursor:pointer;font-size:11.5px;font-weight:600}',
-                '.coll-chip:active{background:rgba(255,255,255,.26)}'
+                '.coll-chip:active{background:rgba(255,255,255,.26)}',
+                /* iPhone 17 Pro 402x874 适配 */
+                '@media (max-width:430px){',
+                '.gm-panel{right:8px;left:auto;width:min(86vw,320px);max-width:calc(100vw - 16px);top:calc(env(safe-area-inset-top,0px) + 96px);max-height:calc(100dvh - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px) - 120px);box-sizing:border-box}',
+                '.gm-panel.gm-detail-mode{width:min(88vw,330px);max-width:calc(100vw - 16px)}',
+                '.gm-panel table{display:block;max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch}',
+                '.gm-panel img,.gm-panel canvas{max-width:100%}',
+                '.gm-inplace{max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch;word-break:break-word}',
+                '.gm-inplace table{display:block;max-width:100%;overflow-x:auto}',
+                '.gm-banner{max-width:calc(100vw - 24px)!important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+                '.gm-alert{max-width:calc(100vw - 24px);box-sizing:border-box}',
+                '.gm-skill-ring{max-width:100%}',
+                '[class*="TabsComponent_tabsContainer"] .MuiTabs-scroller{overflow-x:auto!important;-webkit-overflow-scrolling:touch;scrollbar-width:none}',
+                '[class*="TabsComponent_tabsContainer"] .MuiTabs-scroller::-webkit-scrollbar{display:none}',
+                '[class*="TabsComponent_tabsContainer"] .MuiTabs-flexContainer{flex-wrap:nowrap!important;width:max-content;min-width:100%}',
+                '[class*="TabsComponent_tabsContainer"] .MuiTab-root{flex:none!important;min-width:0!important;padding-left:10px!important;padding-right:10px!important}',
+                '.bfxl{width:min(340px,calc(100vw - 16px))!important;max-width:calc(100vw - 16px)}',
+                '.bfxl-scene{width:100%!important}',
+                '}'
             ].join('');
             document.head.appendChild(style);
             var btn = document.createElement('div');
@@ -5802,7 +5820,7 @@ function processCombatConsumables(obj) {
                     row.appendChild(badge);
                 }
                 badge.style.cssText = 'position:absolute;left:' + left.toFixed(1) + 'px;top:' + top.toFixed(1) + 'px;'
-                    + 'width:' + Math.max(size,36) + 'px;height:' + (size + 20) + 'px;z-index:9999;pointer-events:none;'
+                    + 'width:' + size + 'px;height:' + (size + 20) + 'px;z-index:9999;pointer-events:none;'
                     + 'font-family:-apple-system,system-ui,sans-serif';
                 var key = info.pct.toFixed(2) + '|' + info.level + '|' + size;
                 if (badge.getAttribute('data-pct') !== key) {
