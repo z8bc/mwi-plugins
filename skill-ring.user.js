@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         [银河奶牛]技能绿环
 // @namespace    http://tampermonkey.net/
-// @version      1.0.0
+// @version      1.1.0
 // @updateURL    https://raw.githubusercontent.com/z8bc/mwi-plugins/main/skill-ring.user.js
 // @downloadURL  https://raw.githubusercontent.com/z8bc/mwi-plugins/main/skill-ring.user.js
 // @description  生活技能绿环：折叠侧栏绿环+Lv等级+精准百分比，官方经验表计算，经验实时更新。iPhone 适配。
@@ -81,11 +81,16 @@ try{var d2=Object.getOwnPropertyDescriptor(MessageEvent.prototype,'data');
    feed(m);return m;};
   Object.defineProperty(MessageEvent.prototype,'data',d2);}}catch(e){}
 function badgeHtml(pct,size,level){var half=size/2,r=half-2,c=2*Math.PI*r,off=c*(1-pct/100);
- return '<span style="display:block;text-align:center;font-size:8px;font-weight:700;color:#fff;line-height:1.25;white-space:nowrap;text-shadow:0 1px 2px #000">Lv'+level+'</span>'
+ var pctText=pct>=99.95?'100%':pct.toFixed(1)+'%';
+ return '<div style="display:flex;flex-direction:row;align-items:stretch;width:'+(size+13)+'px;height:'+(size+12)+'px">'
+ +'<div style="width:'+size+'px;flex:none">'
+ +'<span style="display:block;text-align:center;font-size:8.5px;font-weight:700;color:#fff;line-height:12px;height:12px;white-space:nowrap;text-shadow:0 1px 2px #000">Lv'+level+'</span>'
  +'<svg width="'+size+'" height="'+size+'" viewBox="0 0 '+size+' '+size+'" style="display:block;margin:0 auto;transform:rotate(-90deg);filter:drop-shadow(0 0 3px rgba(46,230,140,.45))">'
- +'<circle cx="'+half+'" cy="'+half+'" r="'+r+'" fill="none" stroke="rgba(255,255,255,.16)" stroke-width="2"/>'
- +'<circle cx="'+half+'" cy="'+half+'" r="'+r+'" fill="none" stroke="#2ee68c" stroke-width="2" stroke-linecap="round" stroke-dasharray="'+c.toFixed(1)+'" stroke-dashoffset="'+off.toFixed(1)+'"/></svg>'
- +'<span style="display:block;text-align:center;font-size:8.5px;font-weight:700;color:#8ff5bc;line-height:1.25;white-space:nowrap;letter-spacing:-.2px;text-shadow:0 1px 2px #000">'+pct.toFixed(1)+'%</span>';}
+ +'<circle cx="'+half+'" cy="'+half+'" r="'+r+'" fill="none" stroke="rgba(255,255,255,.16)" stroke-width="2.5"/>'
+ +'<circle cx="'+half+'" cy="'+half+'" r="'+r+'" fill="none" stroke="#2ee68c" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="'+c.toFixed(1)+'" stroke-dashoffset="'+off.toFixed(1)+'"/></svg>'
+ +'</div>'
+ +'<span style="flex:none;width:12px;margin-left:1px;display:flex;align-items:center;justify-content:center;writing-mode:vertical-rl;text-orientation:upright;font-size:8.5px;font-weight:800;color:#8ff5bc;line-height:1;letter-spacing:-1.6px;white-space:nowrap;text-shadow:0 1px 3px #000,0 0 4px rgba(0,0,0,.85)">'+pctText+'</span>'
+ +'</div>';}
 function apply(){try{if(!document.body)return;if(!xpTable)loadXp();
  var nameToId={};SKILLS.forEach(function(d){nameToId[d[1]]=d[0];nameToId[d[2]]=d[0];});
  nameToId['酿造']='brewing';
@@ -111,13 +116,14 @@ function apply(){try{if(!document.body)return;if(!xpTable)loadXp();
    if(ir.width>=12&&ir.height>=12&&a>area){icon=n;area=a;}});
   if(!icon){if(badge)badge.remove();return;}
   var iRect=icon.getBoundingClientRect();
-  var size=Math.round(Math.max(28,Math.min(34,Math.max(iRect.width,iRect.height)+8,rowRect.width-4)));
+  var size=Math.round(Math.max(24,Math.min(31,Math.max(iRect.width,iRect.height)+7,rowRect.width-17)));
+  var badgeW=size+13,badgeH=size+12;
   var cx=iRect.left-rowRect.left+iRect.width/2,cy=iRect.top-rowRect.top+iRect.height/2;
-  var left=Math.max(0,Math.min(rowRect.width-size,cx-size/2)),top=cy-(size+20)/2;
+  var left=Math.max(0,Math.min(rowRect.width-badgeW,cx-size/2)),top=cy-badgeH/2+3;
   if(!badge){badge=document.createElement('div');badge.className='skill-ring-badge';
    if(getComputedStyle(row).position==='static')row.style.position='relative';
    row.appendChild(badge);}
-  badge.style.cssText='position:absolute;left:'+left.toFixed(1)+'px;top:'+top.toFixed(1)+'px;width:'+size+'px;height:'+(size+20)+'px;z-index:9999;pointer-events:none;font-family:-apple-system,system-ui,sans-serif;max-width:100%';
+  badge.style.cssText='position:absolute;left:'+left.toFixed(1)+'px;top:'+top.toFixed(1)+'px;width:'+badgeW+'px;height:'+badgeH+'px;z-index:9999;pointer-events:none;font-family:-apple-system,system-ui,sans-serif;max-width:100%';
   var key=info.pct.toFixed(2)+'|'+info.level+'|'+size;
   if(badge.getAttribute('data-pct')!==key){badge.innerHTML=badgeHtml(info.pct,size,info.level);badge.setAttribute('data-pct',key);}
   badge.title=d[1]+' 等级'+info.level+' '+info.pct.toFixed(2)+'%';});
