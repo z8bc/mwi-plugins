@@ -2,7 +2,7 @@
 // @name         [银河奶牛]GM
 // @name:en      Milky Way Idle GM
 // @namespace    http://tampermonkey.net/
-// @version      2.27.1-gm
+// @version      2.27.2-gm
 // @updateURL    https://raw.githubusercontent.com/z8bc/mwi-plugins/main/gm.user.js
 // @downloadURL  https://raw.githubusercontent.com/z8bc/mwi-plugins/main/gm.user.js
 // @description  GM：分赃/出警/升级（食用工具）+利润/资产/生活等模块，全中文界面，官方 UI 风紧凑界面，分赃/出警/升级为官方同款 tab 钉在交战旁，每模块可单独开关，Safari/Addons 兼容
@@ -1562,7 +1562,7 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
        各模块按开关决定是否处理；市场价复用原版 marketData 一份。
        模块：分赃/出警/升级（食用工具原版）+ 利润预测/资产净值（自研）。
        界面简洁：右下角小按钮 + 开关面板。 */
-    var GM_VERSION = '2.27.0';
+    var GM_VERSION = '2.27.2';
     var COLL_MODULES = [
         { id: 'loot',    name: '分赃',     desc: '掉落/期望日入（食用工具）' },
         { id: 'food',    name: '出警',     desc: '食物剩余/消耗（食用工具）' },
