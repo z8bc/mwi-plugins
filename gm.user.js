@@ -2,7 +2,7 @@
 // @name         [银河奶牛]GM
 // @name:en      Milky Way Idle GM
 // @namespace    http://tampermonkey.net/
-// @version      2.31.0-gm
+// @version      2.32.0-gm
 // @updateURL    https://raw.githubusercontent.com/z8bc/mwi-plugins/main/gm.user.js
 // @downloadURL  https://raw.githubusercontent.com/z8bc/mwi-plugins/main/gm.user.js
 // @description  GM：分赃/出警/升级（食用工具）+利润/资产/生活等模块，全中文界面，官方 UI 风紧凑界面，分赃/出警/升级为官方同款 tab 钉在交战旁，每模块可单独开关，Safari/Addons 兼容
@@ -1564,7 +1564,7 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
        各模块按开关决定是否处理；市场价复用原版 marketData 一份。
        模块：分赃/出警/升级（食用工具原版）+ 利润预测/资产净值（自研）。
        界面简洁：右下角小按钮 + 开关面板。 */
-    var GM_VERSION = '2.31.0';
+    var GM_VERSION = '2.32.0';
     var COLL_MODULES = [
         { id: 'loot',    name: '分赃',     desc: '掉落/期望日入（食用工具）' },
         { id: 'food',    name: '出警',     desc: '食物剩余/消耗（食用工具）' },
@@ -4701,48 +4701,84 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
             } else { ctx.fillStyle='rgba(255,255,255,.6)'; ctx.font='24px sans-serif'; ctx.fillText('进战斗后开始采样',150,115); }
         }catch(e){} }
     }
+    /* 单容器注入：同锚点模块进同一容器顺序排列，默认收起，幂等不重插 */
+    var gmInplaceWrap=null, gmInplaceAnchorEl=null, gmInplaceOpen={};
     function gmInplaceApply(force){
         try{ gmDailyPill(); }catch(e){}
+        /* 清理旧版散卡 */
+        document.querySelectorAll('.gm-inplace:not(.gm-inplace-wrap)').forEach(function(c){ c.remove(); });
+        /* 收集当前页可注入模块（按锚点分组，取模块最多的锚点，每页一个容器） */
+        var groups={}, order=[];
         Object.keys(GM_INPLACE).forEach(function(id){
+            if(!collOn[id]) return;
+            var a=gmInplaceAnchor(id); if(!a) return;
+            var key=a; /* 用元素本身分组 */
+            var found=null;
+            order.forEach(function(g){ if(g.anchor===key) found=g; });
+            if(!found){ found={anchor:key,ids:[]}; order.push(found); }
+            found.ids.push(id);
+        });
+        if(!order.length){ if(gmInplaceWrap){gmInplaceWrap.remove(); gmInplaceWrap=null; gmInplaceAnchorEl=null;} return; }
+        order.sort(function(x,y){return y.ids.length-x.ids.length;});
+        var grp=order[0], anchor=grp.anchor;
+        if(!gmInplaceWrap || !document.contains(gmInplaceWrap)){
+            gmInplaceWrap=document.createElement('div');
+            gmInplaceWrap.className='gm-inplace gm-inplace-wrap';
+            gmInplaceWrap.innerHTML='<div class="gm-inplace-title">GM 工具</div><div class="gm-inplace-list"></div>';
+            gmInplaceAnchorEl=null;
+        }
+        /* 只在锚点变化时移动一次，位置稳定 */
+        if(gmInplaceAnchorEl!==anchor){
+            if(anchor.parentNode) anchor.parentNode.insertBefore(gmInplaceWrap, anchor);
+            gmInplaceAnchorEl=anchor;
+            gmInplaceWrap._gmIds='';
+        }
+        var idsKey=grp.ids.join(',');
+        var list=gmInplaceWrap.querySelector('.gm-inplace-list');
+        if(gmInplaceWrap._gmIds!==idsKey){
+            gmInplaceWrap._gmIds=idsKey;
+            list.innerHTML=grp.ids.map(function(id){
+                var m=null; COLL_MODULES.forEach(function(x){ if(x.id===id) m=x; });
+                var open=!!gmInplaceOpen[id];
+                return '<div class="gm-inplace-sec" data-gm-sec="'+id+'">'
+                    +'<div class="gm-inplace-head">'+(COLL_ICONS[id]||'•')+' '+(m?m.name:id)
+                    +'<span class="gm-inplace-fold">'+(open?'收起':'展开')+'</span></div>'
+                    +'<div class="gm-inplace-body" style="display:'+(open?'block':'none')+'"></div></div>';
+            }).join('');
+            list.querySelectorAll('.gm-inplace-sec').forEach(function(sec){
+                var id=sec.getAttribute('data-gm-sec');
+                sec.querySelector('.gm-inplace-head').onclick=function(ev){
+                    if(ev.target.closest('input,button')) return;
+                    gmInplaceOpen[id]=!gmInplaceOpen[id];
+                    sec.querySelector('.gm-inplace-body').style.display=gmInplaceOpen[id]?'block':'none';
+                    sec.querySelector('.gm-inplace-fold').textContent=gmInplaceOpen[id]?'收起':'展开';
+                    if(gmInplaceOpen[id]) gmInplaceApply(true);
+                };
+                sec._gmHtml='';
+            });
+        }
+        /* 只更新展开区内容，html 不变不重建 DOM */
+        grp.ids.forEach(function(id){
+            if(!gmInplaceOpen[id] && !force) return;
+            var sec=list.querySelector('[data-gm-sec="'+id+'"]'); if(!sec) return;
+            if(sec.contains(document.activeElement) && document.activeElement.tagName==='INPUT' && !force) return;
             try{
-                var card=gmInplaceCards[id];
-                if(!collOn[id]){ if(card){card.remove(); delete gmInplaceCards[id];} return; }
-                var anchor=gmInplaceAnchor(id);
-                if(!anchor){ if(card){card.remove(); delete gmInplaceCards[id];} return; }
-                if(!card || !document.contains(card)){
-                    card=document.createElement('div');
-                    card.className='gm-inplace'; card.setAttribute('data-gm-inplace',id);
-                    var m=null; COLL_MODULES.forEach(function(x){ if(x.id===id) m=x; });
-                    card.innerHTML='<div class="gm-inplace-head">'+(COLL_ICONS[id]||'•')+' '+(m?m.name:id)
-                        +'<span class="gm-inplace-fold">收起</span></div><div class="gm-inplace-body"></div>';
-                    card.querySelector('.gm-inplace-head').onclick=function(ev){
-                        if(ev.target.closest('input,button')) return;
-                        var b=card.querySelector('.gm-inplace-body');
-                        var hide=b.style.display!=='none';
-                        b.style.display=hide?'none':'';
-                        card.querySelector('.gm-inplace-fold').textContent=hide?'展开':'收起';
-                    };
-                    gmInplaceCards[id]=card;
-                    if(anchor.parentNode) anchor.parentNode.insertBefore(card, anchor); else anchor.insertBefore(card, anchor.firstChild);
-                    card._gmHtml='';
-                } else if(card.nextSibling!==anchor){
-                    if(anchor.parentNode) anchor.parentNode.insertBefore(card, anchor);
-                }
-                var body=card.querySelector('.gm-inplace-body');
-                if(body.style.display==='none' && !force) return;
-                if(card.contains(document.activeElement) && document.activeElement.tagName==='INPUT' && !force) return;
                 var html=gmModuleHtml(id).replace(/<div class="gm-detail-head">[\s\S]*?<\/div>/,'').replace(/<div style="font-weight:700;margin-bottom:6px">[^<]*<\/div>/,'');
-                if(force || html!==card._gmHtml){ body.innerHTML=html; card._gmHtml=html; gmInplaceBind(card); }
-            }catch(e){ /* 模块隔离：单个注入失败不影响其他 */ }
+                if(html!==sec._gmHtml){ sec.querySelector('.gm-inplace-body').innerHTML=html; sec._gmHtml=html; gmInplaceBind(sec); }
+            }catch(e){}
         });
     }
     var gmInplaceTimer=null;
     function gmInplaceStart(){
         if(gmInplaceTimer) return;
-        gmInplaceTimer=setInterval(function(){ try{gmInplaceApply();}catch(e){} },2000);
+        gmInplaceTimer=setInterval(function(){ try{gmInplaceApply();}catch(e){} },4000);
         try{
             var obsT=null;
-            var obs=new MutationObserver(function(){ if(obsT) return; obsT=setTimeout(function(){ obsT=null; try{gmInplaceApply();}catch(e){} },800); });
+            var obs=new MutationObserver(function(muts){
+                var relevant=muts.some(function(mu){ return !(mu.target.closest && mu.target.closest('.gm-inplace-wrap,.gm-panel')); });
+                if(!relevant || obsT) return;
+                obsT=setTimeout(function(){ obsT=null; try{gmInplaceApply();}catch(e){} },1500);
+            });
             obs.observe(document.body,{childList:true,subtree:true});
         }catch(e){}
         gmInplaceApply();
@@ -4802,7 +4838,7 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
                 '.gm-inplace{margin:5px 6px;padding:7px 9px;border-radius:14px;font-size:12px;line-height:1.45;color:#fff;',
                 'background:rgba(28,30,38,.55);border:.5px solid rgba(255,255,255,.2);box-shadow:0 6px 20px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.18);',
                 'backdrop-filter:blur(18px) saturate(1.5);-webkit-backdrop-filter:blur(18px) saturate(1.5);font-family:-apple-system,system-ui,sans-serif}',
-                '.gm-inplace-head{font-weight:700;font-size:12.5px;margin-bottom:5px;cursor:pointer}',
+                '.gm-inplace-title{font-weight:700;font-size:12px;color:rgba(255,255,255,.75);margin-bottom:2px}','.gm-inplace-sec{border-top:.5px solid rgba(255,255,255,.12)}','.gm-inplace-sec:first-child{border-top:none}','.gm-inplace-head{font-weight:600;font-size:12.5px;padding:7px 2px;cursor:pointer}',
                 '.gm-inplace-fold{float:right;font-weight:400;font-size:11px;color:rgba(255,255,255,.6)}',
                 '.gm-inplace-body{max-height:190px;overflow-y:auto}',
                 '.coll-chip{background:rgba(255,255,255,.14);color:#fff;border:.5px solid rgba(255,255,255,.22);',
