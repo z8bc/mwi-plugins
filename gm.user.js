@@ -2,7 +2,7 @@
 // @name         [银河奶牛]GM
 // @name:en      Milky Way Idle GM
 // @namespace    http://tampermonkey.net/
-// @version      2.32.0-gm
+// @version      2.33.0-gm
 // @updateURL    https://raw.githubusercontent.com/z8bc/mwi-plugins/main/gm.user.js
 // @downloadURL  https://raw.githubusercontent.com/z8bc/mwi-plugins/main/gm.user.js
 // @description  GM：分赃/出警/升级（食用工具）+利润/资产/生活等模块，全中文界面，官方 UI 风紧凑界面，分赃/出警/升级为官方同款 tab 钉在交战旁，每模块可单独开关，Safari/Addons 兼容
@@ -1564,7 +1564,7 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
        各模块按开关决定是否处理；市场价复用原版 marketData 一份。
        模块：分赃/出警/升级（食用工具原版）+ 利润预测/资产净值（自研）。
        界面简洁：右下角小按钮 + 开关面板。 */
-    var GM_VERSION = '2.32.0';
+    var GM_VERSION = '2.33.0';
     var COLL_MODULES = [
         { id: 'loot',    name: '分赃',     desc: '掉落/期望日入（食用工具）' },
         { id: 'food',    name: '出警',     desc: '食物剩余/消耗（食用工具）' },
@@ -4625,47 +4625,50 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
     }
 
     /* ===== 原位注入层：面板版模块改为注入游戏对应页面，面板只留开关 ===== */
+    /* 锚点/插入方式对照 MWITools 源码（mwi.js）：
+       仓库总结 #script_inventory_summary 在 Inventory_items beforebegin、日利在总资产行内；
+       市场筛选 #script_filters 在 MarketplacePanel_itemFilterContainer afterend；
+       生产摘要在 SkillActionDetail 面板内；任务工具栏在 TasksPanel_taskList 前；
+       Buff 条在战斗单位下；设置类在 SettingsPanel 内。 */
     var GM_INPLACE = {
-        profit:['[class*="BattlePanel_battlePanel"]','[class*="BattlePanel_battleArea"]','[class*="CombatPanel_combatPanel"]'],
-        dps:['[class*="BattlePanel_battlePanel"]','[class*="BattlePanel_battleArea"]','[class*="CombatPanel_combatPanel"]'],
-        dpsgraph:['[class*="BattlePanel_battlePanel"]','[class*="BattlePanel_battleArea"]','[class*="CombatPanel_combatPanel"]'],
-        battlebuffs:['[class*="BattlePanel_battlePanel"]','[class*="BattlePanel_battleArea"]','[class*="CombatPanel_combatPanel"]'],
-        gearscore:['[class*="EquipmentPanel_"]','[class*="Inventory_inventory"]'],
-        equipcheck:['div[class*="Header_actionInfo"]','[class*="EquipmentPanel_"]','[class*="LoadoutsPanel_"]','[class*="Inventory_inventory"]'],
-        marketavg:['[class*="MarketplacePanel_marketplacePanel"]','[class*="MarketplacePanel_header"]'],
-        markettools:['[class*="MarketplacePanel_marketplacePanel"]','[class*="MarketplacePanel_header"]'],
-        planning:['[class*="MarketplacePanel_marketplacePanel"]','[class*="HousePanel_"]'],
-        chestexp:['[class*="MarketplacePanel_marketplacePanel"]','[class*="Inventory_inventory"]'],
-        worth:['div[class*="Inventory_items"]','[class*="Inventory_inventory"]','[class*="Inventory_header"]'],
-        trend:['div[class*="Inventory_items"]','[class*="Inventory_inventory"]','[class*="Inventory_header"]'],
-        invtools:['div[class*="Inventory_items"]','[class*="Inventory_inventory"]','[class*="Inventory_header"]'],
-        offline:['[class*="Inventory_inventory"]','[class*="MainPanel_"]'],
-        chest:['[class*="Inventory_inventory"]','[class*="LootLogPanel_"]'],
-        consumtips:['[class*="Inventory_inventory"]','[class*="BattlePanel_battlePanel"]','[class*="BattlePanel_battleArea"]'],
-        lifeprofit:['div[class*="SkillActionDetail_skillActionDetail"]','[class*="GatheringProductionSkillPanel_"]','[class*="AlchemyPanel_"]','[class*="EnhancingPanel_"]'],
-        actiontime:['[class*="Header_currentAction"]','div[class*="SkillActionDetail_skillActionDetail"]','[class*="GatheringProductionSkillPanel_"]','[class*="AlchemyPanel_"]','[class*="EnhancingPanel_"]','[class*="CombatPanel_combatPanel"]'],
-        production:['div[class*="SkillActionDetail_skillActionDetail"]','[class*="GatheringProductionSkillPanel_"]','[class*="AlchemyPanel_"]'],
-        skillbook:['[class*="ItemDictionary_modalContent"]','[class*="AbilitiesPanel_"]','[class*="GatheringProductionSkillPanel_"]'],
-        enhancesim:['[class*="EnhancingPanel_"]'],
-        labyrinth:['[class*="LabyrinthPanel_"]','[class*="CombatPanel_combatPanel"]'],
-        tasks:['[class*="TasksPanel_taskList"]','[class*="TasksPanel_"]'],
-        guildcredit:['[class*="GuildPanel_exchangeModalContent"]','[class*="GuildPanel_"]'],
-        leaderboard:['[class*="LeaderboardPanel_leaderboardTable"]','[class*="LeaderboardPanel_"]'],
-        links:['[class*="SettingsPanel_"]'],
-        shortcuts:['[class*="SettingsPanel_"]'],
-        displayopts:['[class*="SettingsPanel_"]'],
-        idlenotify:['[class*="SettingsPanel_"]']
+        worth:{sels:['div[class*="Inventory_items"]','[class*="Inventory_inventory"]'],pos:'before',open:1},
+        trend:{sels:['div[class*="Inventory_items"]','[class*="Inventory_inventory"]'],pos:'before',open:1},
+        invtools:{sels:['div[class*="Inventory_items"]','[class*="Inventory_inventory"]'],pos:'before',open:1},
+        gearscore:{sels:['div[class*="Inventory_items"]','[class*="Inventory_inventory"]'],pos:'before',open:0},
+        marketavg:{sels:['[class*="MarketplacePanel_itemFilterContainer"]','[class*="MarketplacePanel_header"]'],pos:'after',open:1},
+        markettools:{sels:['[class*="MarketplacePanel_itemFilterContainer"]','[class*="MarketplacePanel_header"]'],pos:'after',open:0},
+        planning:{sels:['[class*="MarketplacePanel_itemFilterContainer"]','[class*="MarketplacePanel_header"]'],pos:'after',open:0},
+        chestexp:{sels:['[class*="MarketplacePanel_itemFilterContainer"]','[class*="MarketplacePanel_header"]'],pos:'after',open:0},
+        lifeprofit:{sels:['div[class*="SkillActionDetail_skillActionDetail"]','div[class*="SkillActionDetail_regularComponent"]'],pos:'append',open:0},
+        production:{sels:['div[class*="SkillActionDetail_skillActionDetail"]','div[class*="SkillActionDetail_regularComponent"]'],pos:'append',open:1},
+        actiontime:{sels:['div[class*="SkillActionDetail_skillActionDetail"]','div[class*="SkillActionDetail_regularComponent"]'],pos:'append',open:1},
+        skillbook:{sels:['div[class*="SkillActionDetail_skillActionDetail"]','[class*="AbilitiesPanel_"]'],pos:'append',open:0},
+        enhancesim:{sels:['[class*="EnhancingPanel_"]','div[class*="SkillActionDetail_skillActionDetail"]'],pos:'append',open:0},
+        profit:{sels:['[class*="BattlePanel_battlePanel"]','[class*="CombatPanel_combatPanel"]'],pos:'append',open:0},
+        dps:{sels:['[class*="BattlePanel_battlePanel"]','[class*="CombatPanel_combatPanel"]'],pos:'append',open:0},
+        dpsgraph:{sels:['[class*="BattlePanel_battlePanel"]','[class*="CombatPanel_combatPanel"]'],pos:'append',open:0},
+        battlebuffs:{sels:['[class*="BattlePanel_battlePanel"]','[class*="CombatPanel_combatPanel"]'],pos:'append',open:0},
+        tasks:{sels:['[class*="TasksPanel_taskList"]','[class*="TasksPanel_"]'],pos:'before',open:1},
+        guildcredit:{sels:['[class*="GuildPanel_exchangeModalContent"]','[class*="GuildPanel_"]'],pos:'append',open:0},
+        leaderboard:{sels:['[class*="LeaderboardPanel_leaderboardTable"]','[class*="LeaderboardPanel_"]'],pos:'before',open:0},
+        equipcheck:{sels:['div[class*="Header_actionInfo"]','[class*="Header_currentAction"]'],pos:'after',open:0},
+        labyrinth:{sels:['[class*="LabyrinthPanel_"]','[class*="CombatPanel_combatPanel"]'],pos:'append',open:0},
+        links:{sels:['[class*="SettingsPanel_settingsPanel"]','[class*="SettingsPanel_"]'],pos:'append',open:0},
+        shortcuts:{sels:['[class*="SettingsPanel_settingsPanel"]','[class*="SettingsPanel_"]'],pos:'append',open:0},
+        displayopts:{sels:['[class*="SettingsPanel_settingsPanel"]','[class*="SettingsPanel_"]'],pos:'append',open:0},
+        idlenotify:{sels:['[class*="SettingsPanel_settingsPanel"]','[class*="SettingsPanel_"]'],pos:'append',open:0}
     };
+    var GM_INPLACE_ORDER = Object.keys(GM_INPLACE);
     var gmInplaceCards = {};
     function gmInplaceAnchor(id){
-        var sels = GM_INPLACE[id] || [];
+        var sels = (GM_INPLACE[id] && GM_INPLACE[id].sels) || [];
         for (var i=0;i<sels.length;i++){
             var els=document.querySelectorAll(sels[i]);
             for (var j=0;j<els.length;j++){
                 var el=els[j];
                 if (el.closest && el.closest('.gm-panel,.gm-inplace')) continue;
                 var r=el.getBoundingClientRect();
-                if (r.width>120 && r.height>40) return el;
+                if (r.width>80 && r.height>10) return el;
             }
         }
         return null;
@@ -4701,70 +4704,58 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
             } else { ctx.fillStyle='rgba(255,255,255,.6)'; ctx.font='24px sans-serif'; ctx.fillText('进战斗后开始采样',150,115); }
         }catch(e){} }
     }
-    /* 单容器注入：同锚点模块进同一容器顺序排列，默认收起，幂等不重插 */
-    var gmInplaceWrap=null, gmInplaceAnchorEl=null, gmInplaceOpen={};
+    /* 逐模块原位卡：按 MWITools 锚点/插入方式摆放，幂等不重插防乱跳 */
+    var gmInplaceOpen={};
     function gmInplaceApply(force){
         try{ gmDailyPill(); }catch(e){}
-        /* 清理旧版散卡 */
-        document.querySelectorAll('.gm-inplace:not(.gm-inplace-wrap)').forEach(function(c){ c.remove(); });
-        /* 收集当前页可注入模块（按锚点分组，取模块最多的锚点，每页一个容器） */
-        var groups={}, order=[];
-        Object.keys(GM_INPLACE).forEach(function(id){
-            if(!collOn[id]) return;
-            var a=gmInplaceAnchor(id); if(!a) return;
-            var key=a; /* 用元素本身分组 */
-            var found=null;
-            order.forEach(function(g){ if(g.anchor===key) found=g; });
-            if(!found){ found={anchor:key,ids:[]}; order.push(found); }
-            found.ids.push(id);
-        });
-        if(!order.length){ if(gmInplaceWrap){gmInplaceWrap.remove(); gmInplaceWrap=null; gmInplaceAnchorEl=null;} return; }
-        order.sort(function(x,y){return y.ids.length-x.ids.length;});
-        var grp=order[0], anchor=grp.anchor;
-        if(!gmInplaceWrap || !document.contains(gmInplaceWrap)){
-            gmInplaceWrap=document.createElement('div');
-            gmInplaceWrap.className='gm-inplace gm-inplace-wrap';
-            gmInplaceWrap.innerHTML='<div class="gm-inplace-title">GM 工具</div><div class="gm-inplace-list"></div>';
-            gmInplaceAnchorEl=null;
-        }
-        /* 只在锚点变化时移动一次，位置稳定 */
-        if(gmInplaceAnchorEl!==anchor){
-            if(anchor.parentNode) anchor.parentNode.insertBefore(gmInplaceWrap, anchor);
-            gmInplaceAnchorEl=anchor;
-            gmInplaceWrap._gmIds='';
-        }
-        var idsKey=grp.ids.join(',');
-        var list=gmInplaceWrap.querySelector('.gm-inplace-list');
-        if(gmInplaceWrap._gmIds!==idsKey){
-            gmInplaceWrap._gmIds=idsKey;
-            list.innerHTML=grp.ids.map(function(id){
+        document.querySelectorAll('.gm-inplace-wrap').forEach(function(c){ c.remove(); });
+        /* beforebegin 同锚点逆序插入保持定义顺序 */
+        var ids=GM_INPLACE_ORDER.slice();
+        ids.forEach(function(id){
+            var cfg=GM_INPLACE[id];
+            var card=document.getElementById('gm-inplace-'+id);
+            if(!collOn[id]){ if(card) card.remove(); return; }
+            var anchor=gmInplaceAnchor(id);
+            if(!anchor){ if(card) card.remove(); return; }
+            if(!card){
+                card=document.createElement('div');
+                card.id='gm-inplace-'+id;
+                card.className='gm-inplace';
                 var m=null; COLL_MODULES.forEach(function(x){ if(x.id===id) m=x; });
-                var open=!!gmInplaceOpen[id];
-                return '<div class="gm-inplace-sec" data-gm-sec="'+id+'">'
-                    +'<div class="gm-inplace-head">'+(COLL_ICONS[id]||'•')+' '+(m?m.name:id)
-                    +'<span class="gm-inplace-fold">'+(open?'收起':'展开')+'</span></div>'
-                    +'<div class="gm-inplace-body" style="display:'+(open?'block':'none')+'"></div></div>';
-            }).join('');
-            list.querySelectorAll('.gm-inplace-sec').forEach(function(sec){
-                var id=sec.getAttribute('data-gm-sec');
-                sec.querySelector('.gm-inplace-head').onclick=function(ev){
-                    if(ev.target.closest('input,button')) return;
+                if(gmInplaceOpen[id]===undefined) gmInplaceOpen[id]=!!cfg.open;
+                card.innerHTML='<div class="gm-inplace-head">'+(COLL_ICONS[id]||'•')+' '+(m?m.name:id)
+                    +'<span class="gm-inplace-fold">'+(gmInplaceOpen[id]?'收起':'展开')+'</span></div>'
+                    +'<div class="gm-inplace-body" style="display:'+(gmInplaceOpen[id]?'block':'none')+'"></div>';
+                card._gmHtml='';
+                card.querySelector('.gm-inplace-head').onclick=function(ev){
+                    if(ev.target.closest('input,button,select,a')) return;
                     gmInplaceOpen[id]=!gmInplaceOpen[id];
-                    sec.querySelector('.gm-inplace-body').style.display=gmInplaceOpen[id]?'block':'none';
-                    sec.querySelector('.gm-inplace-fold').textContent=gmInplaceOpen[id]?'收起':'展开';
+                    card.querySelector('.gm-inplace-body').style.display=gmInplaceOpen[id]?'block':'none';
+                    card.querySelector('.gm-inplace-fold').textContent=gmInplaceOpen[id]?'收起':'展开';
                     if(gmInplaceOpen[id]) gmInplaceApply(true);
                 };
-                sec._gmHtml='';
-            });
-        }
-        /* 只更新展开区内容，html 不变不重建 DOM */
-        grp.ids.forEach(function(id){
+            }
+            /* 只在位置不对时移动一次 */
+            var placed=false;
+            if(cfg.pos==='before'){ var ns=card.nextSibling;
+                placed = card.parentNode===anchor.parentNode && (ns===anchor || (ns && ns.classList && ns.classList.contains('gm-inplace') && GM_INPLACE_ORDER.indexOf(ns.id.replace('gm-inplace-',''))>GM_INPLACE_ORDER.indexOf(id))); }
+            else if(cfg.pos==='after'){ var ps=card.previousSibling;
+                placed = card.parentNode===anchor.parentNode && (ps===anchor || (ps && ps.classList && ps.classList.contains('gm-inplace') && GM_INPLACE_ORDER.indexOf(ps.id.replace('gm-inplace-',''))<GM_INPLACE_ORDER.indexOf(id))); }
+            else placed = card.parentNode===anchor;
+            if(!placed){
+                if(cfg.pos==='before' && anchor.parentNode) anchor.parentNode.insertBefore(card,anchor);
+                else if(cfg.pos==='after' && anchor.parentNode){
+                    var ref=anchor, sib=anchor.nextSibling;
+                    while(sib && sib.classList && sib.classList.contains('gm-inplace') && GM_INPLACE_ORDER.indexOf(sib.id.replace('gm-inplace-',''))<GM_INPLACE_ORDER.indexOf(id)){ ref=sib; sib=sib.nextSibling; }
+                    anchor.parentNode.insertBefore(card,ref.nextSibling);
+                }
+                else anchor.appendChild(card);
+            }
             if(!gmInplaceOpen[id] && !force) return;
-            var sec=list.querySelector('[data-gm-sec="'+id+'"]'); if(!sec) return;
-            if(sec.contains(document.activeElement) && document.activeElement.tagName==='INPUT' && !force) return;
+            if(card.contains(document.activeElement) && document.activeElement.tagName==='INPUT' && !force) return;
             try{
                 var html=gmModuleHtml(id).replace(/<div class="gm-detail-head">[\s\S]*?<\/div>/,'').replace(/<div style="font-weight:700;margin-bottom:6px">[^<]*<\/div>/,'');
-                if(html!==sec._gmHtml){ sec.querySelector('.gm-inplace-body').innerHTML=html; sec._gmHtml=html; gmInplaceBind(sec); }
+                if(html!==card._gmHtml){ card.querySelector('.gm-inplace-body').innerHTML=html; card._gmHtml=html; gmInplaceBind(card); }
             }catch(e){}
         });
     }
@@ -4775,7 +4766,7 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
         try{
             var obsT=null;
             var obs=new MutationObserver(function(muts){
-                var relevant=muts.some(function(mu){ return !(mu.target.closest && mu.target.closest('.gm-inplace-wrap,.gm-panel')); });
+                var relevant=muts.some(function(mu){ return !(mu.target.closest && mu.target.closest('.gm-inplace,.gm-panel')); });
                 if(!relevant || obsT) return;
                 obsT=setTimeout(function(){ obsT=null; try{gmInplaceApply();}catch(e){} },1500);
             });
@@ -4835,12 +4826,10 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
                 'box-shadow:0 8px 24px rgba(0,0,0,.4),inset 0 1px 0 rgba(255,255,255,.2);',
                 'backdrop-filter:blur(20px) saturate(1.6);-webkit-backdrop-filter:blur(20px) saturate(1.6);',
                 'font-family:-apple-system,system-ui,sans-serif;text-align:left;line-height:1.4}',
-                '.gm-inplace{margin:5px 6px;padding:7px 9px;border-radius:14px;font-size:12px;line-height:1.45;color:#fff;',
-                'background:rgba(28,30,38,.55);border:.5px solid rgba(255,255,255,.2);box-shadow:0 6px 20px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.18);',
-                'backdrop-filter:blur(18px) saturate(1.5);-webkit-backdrop-filter:blur(18px) saturate(1.5);font-family:-apple-system,system-ui,sans-serif}',
-                '.gm-inplace-title{font-weight:700;font-size:12px;color:rgba(255,255,255,.75);margin-bottom:2px}','.gm-inplace-sec{border-top:.5px solid rgba(255,255,255,.12)}','.gm-inplace-sec:first-child{border-top:none}','.gm-inplace-head{font-weight:600;font-size:12.5px;padding:7px 2px;cursor:pointer}',
-                '.gm-inplace-fold{float:right;font-weight:400;font-size:11px;color:rgba(255,255,255,.6)}',
-                '.gm-inplace-body{max-height:190px;overflow-y:auto}',
+                '.gm-inplace{display:block;grid-column:1/-1;flex:0 0 100%;margin:.25rem 0;padding:5px 8px;border:1px solid rgba(255,255,255,.12);border-radius:7px;background:rgba(0,0,0,.18);color:var(--color-text-primary,#f3f5f7);font-family:inherit;font-size:.875rem;line-height:1.35;text-align:left;box-sizing:border-box;max-width:100%}',
+                '.gm-inplace-head{font-weight:600;font-size:.875rem;padding:2px 0;cursor:pointer}',
+                '.gm-inplace-fold{float:right;font-weight:400;font-size:.78rem;color:var(--color-text-secondary,#aeb5c0)}',
+                '.gm-inplace-body{max-height:260px;overflow-y:auto;font-size:.8125rem}',
                 '.coll-chip{background:rgba(255,255,255,.14);color:#fff;border:.5px solid rgba(255,255,255,.22);',
                 'border-radius:999px;padding:4px 13px;cursor:pointer;font-size:11.5px;font-weight:600}',
                 '.coll-chip:active{background:rgba(255,255,255,.26)}'
@@ -5751,7 +5740,7 @@ function processCombatConsumables(obj) {
             + '<span style="position:absolute;left:50%;bottom:-1px;transform:translateX(-50%);font-size:8px;font-weight:700;'
             + 'color:#8ff5bc;background:rgba(8,20,16,.88);border:1px solid rgba(46,230,140,.45);border-radius:999px;'
             + 'padding:0 3px;line-height:1.35;white-space:nowrap;letter-spacing:-.2px">' + pct.toFixed(1) + '%</span>'
-            + (level ? '<span style="position:absolute;left:50%;top:-4px;transform:translateX(-50%);font-size:7.5px;font-weight:700;color:#fff;background:rgba(28,28,32,.82);border:.5px solid rgba(255,255,255,.35);border-radius:999px;padding:0 3px;line-height:1.35;white-space:nowrap">Lv' + level + '</span>' : '');
+            + (level ? '<span style="position:absolute;left:50%;top:0px;transform:translateX(-50%);font-size:7.5px;z-index:2;font-weight:700;color:#fff;background:rgba(28,28,32,.82);border:.5px solid rgba(255,255,255,.35);border-radius:999px;padding:0 3px;line-height:1.35;white-space:nowrap">Lv' + level + '</span>' : '');
     }
     function gmRingApply() {
         try {
@@ -5773,13 +5762,15 @@ function processCombatConsumables(obj) {
                 if (el.children && el.children.length > 0) continue;
                 var t = (el.textContent || '').trim();
                 var id = nameToId[t];
-                if (!id || rows[id]) continue;
+                if (!id) continue;
                 if (el.closest && el.closest('.gm-panel,#edible-float-window,.gm-skill-ring')) continue;
                 var node = el;
                 for (var up = 0; up < 5 && node; up++) {
                     var nr = node.getBoundingClientRect();
                     if (nr.height >= 24 && nr.height <= 64 && nr.width >= 24 && nr.width <= 240 && nr.left < 220
-                        && node.querySelector && node.querySelector('svg,img')) { rows[id] = node; break; }
+                        && node.querySelector && node.querySelector('svg,img')) {
+                        if (!rows[id] || nr.width < rows[id].getBoundingClientRect().width) rows[id] = node;
+                        break; }
                     node = node.parentElement;
                 }
             }
