@@ -1,10 +1,10 @@
 // ==UserScript==
 // @name         [银河奶牛]批量市场右填
 // @namespace    http://tampermonkey.net/
-// @version      1.0.0
+// @version      1.1.0
 // @updateURL    https://raw.githubusercontent.com/z8bc/mwi-plugins/main/market-sell.meta.js
 // @downloadURL  https://raw.githubusercontent.com/z8bc/mwi-plugins/main/market-sell.user.js
-// @description  市场页批量右填出售：列出持有可售物品，队列逐个把买单价与数量填入官方出售表单，税率4%到手预估。只填表单不自动提交，确认出售由你自己点。iPhone 17 Pro 适配。
+// @description  仓库页批量上架：勾选持有物品，右填买单价或左填卖单价，队列逐个跳市场填官方出售表单，税率4%到手预估。只填表单不自动提交，确认出售由你自己点。iPhone 17 Pro 适配。
 // @author       Muse
 // @match        https://www.milkywayidle.com/*
 // @match        https://test.milkywayidle.com/*
@@ -26,7 +26,8 @@ var priceAt = 0;
 var queue = [];      // [{key,hrid,enh,name,qty,price}]
 var qi = -1;         // 当前队列下标
 var panel = null, statusEl = null, listEl = null, queueEl = null;
-var checked = {};    // key -> qty(字符串,空=全部)
+var checked = {};
+var priceMode = "bid";    // key -> qty(字符串,空=全部)
 var seen = {};
 
 function fmt(n) {
@@ -42,7 +43,8 @@ function nameOf(hrid) { return itemNames[hrid] || hrid.split("/").pop().replace(
 function bidOf(hrid, enh) {
   var p = prices[hrid]; if (!p) return -1;
   var e = p[String(enh)] || p["0"]; if (!e) return -1;
-  return typeof e.b === "number" ? e.b : -1;
+  var v = priceMode === "ask" ? e.a : e.b;
+  return typeof v === "number" ? v : -1;
 }
 function setStatus(t) { if (statusEl) statusEl.textContent = t; }
 
@@ -167,7 +169,7 @@ function renderList() {
     var net = x.bid * qty * (1 - TAX);
     return '<div class="row"><input type="checkbox" data-k="' + esc(x.key) + '"' + (q !== undefined ? " checked" : "") + '>' +
       '<span class="nm">' + esc(x.name) + (x.enh ? ' <span class="enh">+' + x.enh + "</span>" : "") + "</span>" +
-      '<span class="num">×' + fmt(x.count) + " · 买单 " + fmt(x.bid) + "</span>" +
+      '<span class="num">×' + fmt(x.count) + " · " + (priceMode === "ask" ? "卖单 " : "买单 ") + fmt(x.bid) + "</span>" +
       '<input type="number" min="0" max="' + x.count + '" data-q="' + esc(x.key) + '" value="' + qty + '">' +
       '<span class="net">到手 ' + fmt(net) + "</span></div>";
   }).join("");
@@ -205,8 +207,9 @@ function renderQueueBar() {
   queueEl.textContent = n ? ("已选 " + n + " 种 · 预估到手 " + fmt(total) + "(税4%)") : "勾选要卖的物品";
 }
 function ensurePanel() {
-  var anchor = document.querySelector('[class*="MarketplacePanel_itemFilterContainer"]');
-  if (!anchor) { if (panel) { panel.remove(); panel = null; } return; }
+  var anchor = document.querySelector('[class*="Inventory_items"]') ||
+    document.querySelector('[class*="Inventory_itemFilterContainer"]');
+  if (!anchor) { if (panel) { panel.remove(); panel = null; } ensureQueueBar(); return; }
   if (panel && document.contains(panel)) return;
   if (!document.getElementById("msell-css")) {
     var st = document.createElement("style"); st.id = "msell-css"; st.textContent = CSS;
@@ -214,26 +217,34 @@ function ensurePanel() {
   }
   panel = document.createElement("div"); panel.id = "msell";
   panel.innerHTML =
-    '<div class="hd"><b>批量右填出售</b><span class="pill">只填不提交</span><span class="st" id="msell-st">点开</span></div>' +
+    '<div class="hd"><b>批量上架</b><span class="pill">只填不提交</span><span class="st" id="msell-st">点开</span></div>' +
     '<div class="bd" style="display:none">' +
     '<div id="msell-list"></div>' +
     '<div class="bar"><span class="num" id="msell-q">勾选要卖的物品</span></div>' +
+    '<div class="bar"><button id="msell-mode-bid">右填买单价</button>' +
+    '<button id="msell-mode-ask" class="ghost">左填卖单价</button></div>' +
     '<div class="bar"><button id="msell-all" class="ghost">全选</button>' +
     '<button id="msell-none" class="ghost">清空</button>' +
-    '<button id="msell-go">开始逐个填</button>' +
+    '<button id="msell-go">开始批量上架</button>' +
     '<button id="msell-next" class="ghost" style="display:none">填下一个</button></div>' +
-    '<div class="hint">流程:勾选→开始逐个填→插件打开该物品出售表单并填好买单价与数量→你核对后自己点官方确认出售→点「填下一个」。插件不自动提交、不发指令。</div>' +
+    '<div class="hint">流程:在仓库勾选→开始批量上架→自动跳市场逐个填出售表单→你核对自己点官方确认→点底部「填下一个」。插件不自动提交、不发指令。</div>' +
     "</div>";
-  anchor.insertAdjacentElement("afterend", panel);
+  anchor.insertAdjacentElement(anchor.className.indexOf("Inventory_items") >= 0 ? "beforebegin" : "afterend", panel);
   statusEl = panel.querySelector("#msell-st");
   listEl = panel.querySelector("#msell-list");
   queueEl = panel.querySelector("#msell-q");
   var bd = panel.querySelector(".bd"), open = false;
   panel.querySelector(".hd").addEventListener("click", function () {
     open = !open; bd.style.display = open ? "" : "none";
-    if (open) { loadNames(); loadPrices(); renderList(); setStatus("v1.0.0"); }
+    if (open) { loadNames(); loadPrices(); renderList(); setStatus("v1.1.0"); }
     else setStatus("点开");
   });
+  panel.querySelector("#msell-mode-bid").addEventListener("click", function () { priceMode = "bid"; syncMode(); renderList(); });
+  panel.querySelector("#msell-mode-ask").addEventListener("click", function () { priceMode = "ask"; syncMode(); renderList(); });
+  function syncMode() {
+    panel.querySelector("#msell-mode-bid").className = priceMode === "bid" ? "" : "ghost";
+    panel.querySelector("#msell-mode-ask").className = priceMode === "ask" ? "" : "ghost";
+  }
   panel.querySelector("#msell-all").addEventListener("click", function () {
     sellable().forEach(function (x) { checked[x.key] = String(x.count); }); renderList();
   });
@@ -242,7 +253,7 @@ function ensurePanel() {
     buildQueue();
     if (!queue.length) { setStatus("先勾选物品"); return; }
     panel.querySelector("#msell-next").style.display = "";
-    fillNext();
+    gotoMarket(function () { ensureQueueBar(); fillNext(); });
   });
   panel.querySelector("#msell-next").addEventListener("click", fillNext);
   loadNames(); loadPrices();
@@ -307,6 +318,42 @@ function openItemSell(item, done) {
     else if (tries > 12) { clearInterval(timer); done(false); }
   }, 450);
 }
+function gotoMarket(done) {
+  if (document.querySelector('[class*="MarketplacePanel_itemFilterContainer"]')) return done();
+  var target = null;
+  document.querySelectorAll('button,[role="button"],a').forEach(function (el) {
+    if (target) return;
+    var label = (el.getAttribute("aria-label") || el.getAttribute("title") || "");
+    if (/marketplace|市场/i.test(label)) target = el;
+  });
+  if (!target) document.querySelectorAll('svg[aria-label]').forEach(function (svg) {
+    if (!target && /market/i.test(svg.getAttribute("aria-label") || "")) target = svg.closest("button,div") || svg;
+  });
+  if (target) target.click(); else setStatus("请点左侧市场图标,队列已保存");
+  var tries = 0;
+  var t = setInterval(function () {
+    tries++;
+    if (document.querySelector('[class*="MarketplacePanel_itemFilterContainer"]') || tries > 20) { clearInterval(t); done(); }
+  }, 400);
+}
+var qbar = null;
+function ensureQueueBar() {
+  var onMarket = !!document.querySelector('[class*="MarketplacePanel_itemFilterContainer"]');
+  if (!onMarket || !queue.length) { if (qbar) { qbar.remove(); qbar = null; } return; }
+  if (qbar && document.contains(qbar)) return;
+  if (!document.getElementById("msell-css")) {
+    var st = document.createElement("style"); st.id = "msell-css"; st.textContent = CSS;
+    document.head.appendChild(st);
+  }
+  qbar = document.createElement("div"); qbar.id = "msell-qbar";
+  qbar.style.cssText = "position:fixed;left:8px;right:8px;bottom:calc(64px + env(safe-area-inset-bottom));z-index:9999;display:flex;gap:6px;align-items:center;padding:7px 9px;border-radius:10px;background:rgba(10,14,28,.88);backdrop-filter:blur(10px);border:1px solid rgba(255,255,255,.18);color:#e8ecf6;font-size:.8125rem";
+  qbar.innerHTML = '<span id="msell-qbar-t" style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">批量上架队列</span>' +
+    '<button id="msell-qbar-next" style="background:rgba(88,180,120,.25);border:1px solid rgba(88,180,120,.6);color:#c9f5d8;border-radius:7px;padding:6px 12px">填下一个</button>' +
+    '<button id="msell-qbar-end" style="background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.25);color:#dbe4f5;border-radius:7px;padding:6px 10px">结束</button>';
+  document.body.appendChild(qbar);
+  qbar.querySelector("#msell-qbar-next").addEventListener("click", fillNext);
+  qbar.querySelector("#msell-qbar-end").addEventListener("click", function () { queue = []; qi = -1; ensureQueueBar(); });
+}
 function fillNext() {
   qi++;
   if (qi >= queue.length) {
@@ -316,7 +363,7 @@ function fillNext() {
     return;
   }
   var item = queue[qi];
-  setStatus("填 " + (qi + 1) + "/" + queue.length + " " + item.name);
+  ensureQueueBar(); var qt = qbar && qbar.querySelector("#msell-qbar-t"); if (qt) qt.textContent = "批量上架 " + (qi + 1) + "/" + queue.length + " " + item.name + " ×" + item.qty + " @" + fmt(item.price); setStatus("填 " + (qi + 1) + "/" + queue.length + " " + item.name);
   openItemSell(item, function (ok) {
     if (ok) setStatus("已填 " + item.name + " ×" + item.qty + " @" + fmt(item.price) + ",请核对确认");
     else setStatus("没找到 " + item.name + " 表单,请手动打开该物品出售页再点填下一个");
