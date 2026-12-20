@@ -2,7 +2,7 @@
 // @name         [银河奶牛]GM
 // @name:en      Milky Way Idle GM
 // @namespace    http://tampermonkey.net/
-// @version      2.35.0-gm
+// @version      2.36.0-gm
 // @updateURL    https://raw.githubusercontent.com/z8bc/mwi-plugins/main/gm.user.js
 // @downloadURL  https://raw.githubusercontent.com/z8bc/mwi-plugins/main/gm.user.js
 // @description  GM：分赃/出警/升级（食用工具）+利润/资产/生活等模块，全中文界面，官方 UI 风紧凑界面，分赃/出警/升级为官方同款 tab 钉在交战旁，每模块可单独开关，Safari/Addons 兼容
@@ -1564,7 +1564,7 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
        各模块按开关决定是否处理；市场价复用原版 marketData 一份。
        模块：分赃/出警/升级（食用工具原版）+ 利润预测/资产净值（自研）。
        界面简洁：右下角小按钮 + 开关面板。 */
-    var GM_VERSION = '2.35.0';
+    var GM_VERSION = '2.36.0';
     var COLL_MODULES = [
         { id: 'loot',    name: '分赃',     desc: '掉落/期望日入（食用工具）' },
         { id: 'food',    name: '出警',     desc: '食物剩余/消耗（食用工具）' },
@@ -3066,7 +3066,16 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
     function gmTrackerMsg(obj) {
         // 原版 handleMessage 的战斗追踪逻辑（MIT，Artintel）
         try {
-            if (!obj || typeof obj !== 'object') return;
+            if (obj && obj.type === 'house_rooms_updated' && obj.characterHouseRoomMap) gmToolsData.houses = obj.characterHouseRoomMap;
+        if (obj && (obj.type === 'guild_updated' || obj.type === 'guild_characters_updated')) {
+            gmToolsData.guild = obj.guild || gmToolsData.guild;
+            gmToolsData.guildBuffLevels = obj.guildBuffLevels || (obj.guild && (obj.guild.guildBuffLevels || obj.guild.buffLevels)) || gmToolsData.guildBuffLevels;
+        }
+        if (obj && /market.*listing/i.test(obj.type || '')) {
+            var _ls = obj.myMarketListings || obj.marketListings || obj.endMarketListings || obj.listings;
+            if (Array.isArray(_ls) && (obj.myMarketListings || obj.marketListings)) gmToolsData.listings = _ls;
+        }
+        if (!obj || typeof obj !== 'object') return;
             if (obj.type === 'new_battle' && obj.monsters && obj.players) {
                 gmTracker.mHP = obj.monsters.map(function (m) { return m.currentHitpoints; });
                 gmTracker.mMP = obj.monsters.map(function (m) { return m.currentManapoints; });
@@ -4167,6 +4176,10 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
                 gmToolsData.abilities = obj.characterAbilities || gmToolsData.abilities;
                 gmToolsData.tasks = obj.characterTasks || obj.tasks || gmToolsData.tasks;
                 gmToolsData.guild = obj.guild || gmToolsData.guild;
+                gmToolsData.houses = obj.characterHouseRoomMap || gmToolsData.houses;
+                gmToolsData.combatAbilities = (obj.combatUnit && obj.combatUnit.combatAbilities) || gmToolsData.combatAbilities;
+                gmToolsData.listings = obj.myMarketListings || gmToolsData.listings;
+                gmToolsData.guildBuffLevels = obj.guildBuffLevels || (obj.guild && (obj.guild.guildBuffLevels || obj.guild.buffLevels)) || gmToolsData.guildBuffLevels;
                 gmToolsData.character = obj.character || gmToolsData.character;
                 if (Array.isArray(obj.characterItems)) {
                     gmToolsData.items = obj.characterItems;
@@ -4292,6 +4305,202 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
             var bb = collBody.querySelector('[data-coll-view]');
             if (bb) bb.onclick = function () { collView = 'modules'; collRender(); };
         }
+    }
+
+    /* ===== 仓库总结（照抄 MWITools inventory summary 结构与口径，CC-BY-NC-SA-4.0 署名 bot7420）=====
+       评分 = 价值/1e6；装备按 combat/noncombat stats 与 isTool 分类；
+       房屋按 upgradeCostsMap 累计材料公允价，战斗/生活按 usableInActionTypeMap 分；
+       技能按技能书本数（经验表/每本经验+1）×书价；神龛按 guildBuff levelCosts 折算；
+       资产：流动=装备+库存+市场订单，非流动=房屋+技能+不可交易代币+神龛。 */
+    var GM_NONTRADABLE = { '/items/cowbell':1, '/items/guild_token':1, '/items/chimerical_token':1,
+        '/items/sinister_token':1, '/items/enchanted_token':1, '/items/pirate_token':1 };
+    function gmFairValue(hrid, enh) {
+        if (hrid === '/items/coin') return 1;
+        var vals = gmOfficialValues();
+        if (vals && Array.isArray(vals[hrid]) && vals[hrid][enh || 0] > 0) return vals[hrid][enh || 0];
+        var ask = collPrice(hrid, 'ask'), bid = collPrice(hrid, 'bid');
+        return ask > 0 && bid > 0 ? (ask + bid) / 2 : (ask || bid || 0);
+    }
+    function gmFmtScore(v) {
+        if (!isFinite(v)) return '-';
+        var f = v > 100 ? String(Math.round(v)) : v.toFixed(1);
+        var parts = f.split('.');
+        parts[0] = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+        return parts.join('.');
+    }
+    function gmAssetSnapshot() {
+        var map = gmTMap(), itemMap = map.itemDetailMap || {}, locMap = map.itemLocationDetailMap || {};
+        var full = window.__gmInvFull || {};
+        var equipment = 0, inventory = 0, tokens = 0;
+        var gear = { combat: 0, tools: 0, skilling: 0 };
+        Object.keys(full).forEach(function (fk) {
+            var cnt = full[fk]; if (!cnt) return;
+            var pp = fk.split('::'), loc = pp[0], hrid = pp[1], enh = +pp[2] || 0;
+            var v = gmFairValue(hrid, enh) * cnt;
+            if (loc !== '/item_locations/inventory') {
+                equipment += v;
+                var d = itemMap[hrid] || {}, ed = d.equipmentDetail || {};
+                var isTool = !!(locMap[loc] && locMap[loc].isTool);
+                var has = function (o) { return o && Object.keys(o).length; };
+                if (!isTool && (has(ed.combatStats) || has(ed.combatEnhancementBonuses))) gear.combat += v;
+                else if (isTool) gear.tools += v;
+                else if (has(ed.noncombatStats) || has(ed.noncombatEnhancementBonuses)) gear.skilling += v;
+            } else if (GM_NONTRADABLE[hrid]) tokens += v;
+            else inventory += v;
+        });
+        var listings = 0;
+        (gmToolsData.listings || []).forEach(function (l) {
+            if (!l || l.isDone || l.isCancelled || l.isCanceled || l.isExpired) return;
+            listings += Math.max(0, +l.coinsAvailable || 0) + Math.max(0, +l.unclaimedCoinCount || 0);
+            listings += Math.max(0, +l.unclaimedItemCount || 0) * gmFairValue(l.itemHrid, l.enhancementLevel || 0);
+            if (l.isSell) {
+                var remain = Math.max(0, (+l.orderQuantity || 0) - (+l.filledQuantity || 0));
+                listings += remain * gmFairValue(l.itemHrid, l.enhancementLevel || 0) * 0.96;
+            }
+        });
+        var houseMap = map.houseRoomDetailMap || {};
+        var houses = { combat: 0, skilling: 0, all: 0 };
+        Object.values(gmToolsData.houses || {}).forEach(function (h) {
+            if (!h) return;
+            var detail = houseMap[h.houseRoomHrid] || {}, costs = detail.upgradeCostsMap || {}, cost = 0;
+            for (var lv = 1; lv <= (h.level || 0); lv++)
+                (costs[lv] || costs[String(lv)] || []).forEach(function (it) {
+                    cost += (it.count || 0) * gmFairValue(it.itemHrid, 0);
+                });
+            houses.all += cost;
+            var usable = detail.usableInActionTypeMap || {};
+            if (usable['/action_types/combat']) houses.combat += cost;
+            if (Object.keys(usable).some(function (k) { return k !== '/action_types/combat' && usable[k]; })) houses.skilling += cost;
+        });
+        var xpTable = map.levelExperienceTable || [];
+        var abilityValue = function (list) {
+            var price = 0;
+            (list || []).forEach(function (ab) {
+                if (!ab || !ab.abilityHrid) return;
+                var per = /(poke|scratch|smack|quick_shot|water_strike|fireball|entangle|minor_heal)/.test(ab.abilityHrid) ? 50 : 500;
+                var need = xpTable[ab.level || 0];
+                if (!isFinite(need)) return;
+                var books = need / per + 1;
+                price += books * gmFairValue(ab.abilityHrid.replace('/abilities/', '/items/'), 0);
+            });
+            return price;
+        };
+        var shrine = { battle: null, skilling: null, total: null };
+        var levels = gmToolsData.guildBuffLevels, buffMap = map.guildBuffDetailMap || {};
+        if (levels && Object.keys(buffMap).length) {
+            var sv = { battle: 0, skilling: 0 }, ok = { battle: true, skilling: true }, any = false;
+            Object.keys(buffMap).forEach(function (k) {
+                var detail = buffMap[k] || {}, hrid = detail.guildBuffHrid || detail.hrid || k;
+                var rec = Array.isArray(levels) ? levels.find(function (x) { return (x.guildBuffHrid || x.hrid) === hrid; }) : levels[hrid];
+                var cur = rec && typeof rec === 'object' ? (+rec.level || +rec.currentLevel || 0) : (+rec || 0);
+                if (!cur) return;
+                any = true;
+                var group = detail.isCombat ? 'battle' : 'skilling';
+                if (!detail.levelCosts) { ok[group] = false; return; }
+                for (var lv = 1; lv <= cur; lv++) {
+                    var cost = detail.levelCosts[lv] || detail.levelCosts[String(lv)];
+                    if (!cost) { ok[group] = false; break; }
+                    if (cost.guildTokenCost) {
+                        var tv = gmFairValue('/items/guild_token', 0);
+                        if (!(tv > 0)) { ok[group] = false; break; }
+                        sv[group] += cost.guildTokenCost * tv;
+                    }
+                    (cost.creditCosts || []).forEach(function (c) {
+                        var cv = gmFairValue(c.itemHrid, 0);
+                        if (!(cv > 0)) ok[group] = false; else sv[group] += (c.count || 0) * cv;
+                    });
+                }
+            });
+            if (any) {
+                shrine.battle = ok.battle ? sv.battle : null;
+                shrine.skilling = ok.skilling ? sv.skilling : null;
+                shrine.total = (shrine.battle !== null && shrine.skilling !== null) ? shrine.battle + shrine.skilling : null;
+            }
+        }
+        var U = 1e6;
+        var battle = { house: houses.combat / U, abilities: abilityValue(gmToolsData.combatAbilities) / U,
+            equipment: gear.combat / U, shrine: shrine.battle === null ? null : shrine.battle / U };
+        battle.total = battle.house + battle.abilities + battle.equipment + (battle.shrine || 0);
+        var skilling = { house: houses.skilling / U, tools: gear.tools / U,
+            equipment: gear.skilling / U, shrine: shrine.skilling === null ? null : shrine.skilling / U };
+        skilling.total = skilling.house + skilling.tools + skilling.equipment + (skilling.shrine || 0);
+        var values = { equipment: equipment, inventory: inventory, marketListings: listings,
+            houses: houses.all, abilities: abilityValue(gmToolsData.abilities),
+            nonTradableTokens: tokens, shrine: shrine.total };
+        values.liquid = values.equipment + values.inventory + values.marketListings;
+        values.fixed = values.houses + values.abilities + values.nonTradableTokens + (values.shrine || 0);
+        values.total = values.liquid + values.fixed;
+        return { scores: { battle: battle, skilling: skilling }, values: values };
+    }
+    function gmInvSummaryHtml() {
+        if (!window.__gmInvFull || !Object.keys(window.__gmInvFull).length)
+            return '<div style="color:#f2d38a;padding:4px 0">数据加载中…几秒后自动刷新</div>';
+        var snap = gmAssetSnapshot(), sc = snap.scores, v = snap.values;
+        var dd = gmDailyToday();
+        var todayHtml = '';
+        if (dd && collOn.trend) {
+            var cls = dd.delta > 0 ? 'is-positive' : dd.delta < 0 ? 'is-negative' : 'is-neutral';
+            todayHtml = '<span class="gm-sum-today ' + cls + '" title="' + Math.round(dd.delta).toLocaleString() + '">（'
+                + (dd.delta > 0 ? '+' : dd.delta < 0 ? '−' : '') + collFmt(Math.abs(dd.delta)) + '）</span>';
+        }
+        var dkeys = Object.keys(gmDaily.days).sort().slice(-7);
+        var seven = null;
+        if (dkeys.length >= 2) {
+            var sum = 0, n = 0;
+            dkeys.forEach(function (k) { var r = gmDaily.days[k]; sum += ((r.end !== undefined ? r.end : r.last) - r.start); n++; });
+            seven = sum / n;
+        }
+        var stat = function (label, val) {
+            return '<div class="gm-sum-stat"><span class="gm-sum-stat-label">' + label + '</span>'
+                + '<span class="gm-sum-stat-value">' + val + '</span></div>';
+        };
+        var num = function (x) { return '<span title="' + Math.round(x).toLocaleString() + '">' + collFmt(x) + '</span>'; };
+        var html = '<div class="gm-inv-summary">';
+        if (collOn.gearscore) {
+            html += '<section class="gm-sum-card gm-sum-combat">'
+                + '<button type="button" class="gm-sum-toggle" aria-expanded="true"><span class="gm-sum-chevron"></span>'
+                + '<span class="gm-sum-heading"><span class="gm-sum-label">战斗着装评分：</span>'
+                + '<span class="gm-sum-value">' + gmFmtScore(sc.battle.total) + '</span></span></button>'
+                + '<div class="gm-sum-details"><div class="gm-sum-stats">'
+                + stat('房屋：', gmFmtScore(sc.battle.house)) + stat('技能：', gmFmtScore(sc.battle.abilities))
+                + stat('装备：', gmFmtScore(sc.battle.equipment))
+                + stat('战斗神龛：', sc.battle.shrine === null ? '—' : gmFmtScore(sc.battle.shrine))
+                + '</div></div></section>'
+                + '<section class="gm-sum-card gm-sum-skilling">'
+                + '<button type="button" class="gm-sum-toggle" aria-expanded="true"><span class="gm-sum-chevron"></span>'
+                + '<span class="gm-sum-heading"><span class="gm-sum-label">生活着装评分：</span>'
+                + '<span class="gm-sum-value">' + gmFmtScore(sc.skilling.total) + '</span></span></button>'
+                + '<div class="gm-sum-details"><div class="gm-sum-stats">'
+                + stat('房屋：', gmFmtScore(sc.skilling.house)) + stat('工具：', gmFmtScore(sc.skilling.tools))
+                + stat('装备：', gmFmtScore(sc.skilling.equipment))
+                + stat('生活神龛：', sc.skilling.shrine === null ? '—' : gmFmtScore(sc.skilling.shrine))
+                + '</div></div></section>';
+        }
+        if (collOn.worth || collOn.trend) {
+            html += '<section class="gm-sum-card gm-sum-assets">'
+                + '<button type="button" class="gm-sum-toggle" aria-expanded="true"><span class="gm-sum-chevron"></span>'
+                + '<span class="gm-sum-heading"><span class="gm-sum-label">总资产：</span>'
+                + '<span class="gm-sum-value">' + num(v.total) + todayHtml
+                + '<span class="gm-sum-seven">近7日平均：' + (seven === null ? '—' : num(seven)) + '</span></span></span></button>'
+                + '<div class="gm-sum-details"><div class="gm-asset-groups">'
+                + '<section class="gm-asset-group"><button type="button" class="gm-asset-toggle" aria-expanded="true">'
+                + '<span class="gm-sum-chevron"></span><span>流动资产</span><span class="gm-asset-subtotal">' + num(v.liquid) + '</span></button>'
+                + '<div class="gm-asset-rows">'
+                + '<div class="gm-asset-row"><span>装备：</span>' + num(v.equipment) + '</div>'
+                + '<div class="gm-asset-row"><span>库存：</span>' + num(v.inventory) + '</div>'
+                + '<div class="gm-asset-row"><span>市场订单：</span>' + num(v.marketListings) + '</div>'
+                + '</div></section>'
+                + '<section class="gm-asset-group"><button type="button" class="gm-asset-toggle" aria-expanded="true">'
+                + '<span class="gm-sum-chevron"></span><span>非流动资产</span><span class="gm-asset-subtotal">' + num(v.fixed) + '</span></button>'
+                + '<div class="gm-asset-rows">'
+                + '<div class="gm-asset-row"><span>房屋：</span>' + num(v.houses) + '</div>'
+                + '<div class="gm-asset-row"><span>技能：</span>' + num(v.abilities) + '</div>'
+                + '<div class="gm-asset-row"><span>不可交易代币：</span>' + num(v.nonTradableTokens) + '</div>'
+                + '<div class="gm-asset-row"><span>神龛：</span><span>' + (v.shrine === null ? '—' : num(v.shrine)) + '</span></div>'
+                + '</div></section>'
+                + '</div></div></section>';
+        }
+        return html + '</div>';
     }
     function gmModuleHtml(id) {
         var html = '';
@@ -4632,9 +4841,6 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
        Buff 条在战斗单位下；设置类在 SettingsPanel 内。 */
     var GM_INPLACE = {
         worth:{sels:['div[class*="Inventory_items"]','[class*="Inventory_inventory"]'],pos:'before',open:1},
-        trend:{sels:['div[class*="Inventory_items"]','[class*="Inventory_inventory"]'],pos:'before',open:1},
-        invtools:{sels:['div[class*="Inventory_items"]','[class*="Inventory_inventory"]'],pos:'before',open:0},
-        gearscore:{sels:['div[class*="Inventory_items"]','[class*="Inventory_inventory"]'],pos:'before',open:0},
         marketavg:{sels:['[class*="MarketplacePanel_itemFilterContainer"]','[class*="MarketplacePanel_header"]'],pos:'after',open:1},
         markettools:{sels:['[class*="MarketplacePanel_itemFilterContainer"]','[class*="MarketplacePanel_header"]'],pos:'after',open:0},
         planning:{sels:['[class*="MarketplacePanel_itemFilterContainer"]','[class*="MarketplacePanel_header"]'],pos:'after',open:0},
@@ -4674,6 +4880,14 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
         return null;
     }
     function gmInplaceBind(card){
+        card.querySelectorAll('.gm-sum-toggle,.gm-asset-toggle').forEach(function(b){
+            b.onclick=function(){
+                var panel=b.nextElementSibling; if(!panel) return;
+                var open=b.getAttribute('aria-expanded')!=='true';
+                b.setAttribute('aria-expanded',String(open));
+                panel.style.display=open?'block':'none';
+            };
+        });
         card.querySelectorAll('[data-gm-sort]').forEach(function(b){
             b.onclick=function(){ window.__gmInvSort=b.getAttribute('data-gm-sort'); gmInplaceApply(true); };
         });
@@ -4714,7 +4928,7 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
         ids.forEach(function(id){
             var cfg=GM_INPLACE[id];
             var card=document.getElementById('gm-inplace-'+id);
-            if(!collOn[id]){ if(card) card.remove(); return; }
+            if(id==='worth' ? !(collOn.worth||collOn.trend||collOn.gearscore) : !collOn[id]){ if(card) card.remove(); return; }
             var anchor=gmInplaceAnchor(id);
             if(!anchor){ if(card) card.remove(); return; }
             if(!card){
@@ -4723,9 +4937,9 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
                 card.className='gm-inplace';
                 var m=null; COLL_MODULES.forEach(function(x){ if(x.id===id) m=x; });
                 if(gmInplaceOpen[id]===undefined) gmInplaceOpen[id]=!!cfg.open;
-                card.innerHTML='<div class="gm-inplace-head">'+(COLL_ICONS[id]||'•')+' '+(m?m.name:id)
+                card.innerHTML='<div class="gm-inplace-head" style="display:'+(id==='worth'?'none':'block')+'">'+(COLL_ICONS[id]||'•')+' '+(m?m.name:id)
                     +'<span class="gm-inplace-fold">'+(gmInplaceOpen[id]?'收起':'展开')+'</span></div>'
-                    +'<div class="gm-inplace-body" style="display:'+(gmInplaceOpen[id]?'block':'none')+'"></div>';
+                    +'<div class="gm-inplace-body" style="display:'+(gmInplaceOpen[id]?'block':'none')+(id==='worth'?';max-height:none;overflow:visible':'')+'"></div>';
                 card._gmHtml='';
                 card.querySelector('.gm-inplace-head').onclick=function(ev){
                     if(ev.target.closest('input,button,select,a')) return;
@@ -4754,7 +4968,7 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
             if(!gmInplaceOpen[id] && !force) return;
             if(card.contains(document.activeElement) && document.activeElement.tagName==='INPUT' && !force) return;
             try{
-                var html=gmModuleHtml(id).replace(/<div class="gm-detail-head">[\s\S]*?<\/div>/,'').replace(/<div style="font-weight:700;margin-bottom:6px">[^<]*<\/div>/,'');
+                var html=(id==='worth' ? gmInvSummaryHtml() : gmModuleHtml(id)).replace(/<div class="gm-detail-head">[\s\S]*?<\/div>/,'').replace(/<div style="font-weight:700;margin-bottom:6px">[^<]*<\/div>/,'');
                 if(!html || html.replace(/<[^>]+>/g,'').trim().length<4) html='<div style="color:#f2d38a;padding:4px 0">数据加载中…几秒后自动刷新</div>';
                 if(html!==card._gmHtml){ card.querySelector('.gm-inplace-body').innerHTML=html; card._gmHtml=html; gmInplaceBind(card); }
             }catch(e){}
@@ -4831,6 +5045,35 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
                 '.gm-inplace-head{font-weight:600;font-size:.875rem;padding:2px 0;cursor:pointer}',
                 '.gm-inplace-fold{float:right;font-weight:400;font-size:.78rem;color:var(--color-text-secondary,#aeb5c0)}',
                 '.gm-inplace-body{max-height:170px;overflow-y:auto;font-size:.8125rem}',
+                '#gm-inplace-worth{background:transparent;border:0;padding:0;margin:.0625rem 0}',
+                '.gm-inv-summary{display:block;margin:.0625rem 0;color:var(--color-text-primary,#f3f5f7);font-size:.875rem;line-height:1.2;text-align:left}',
+                '.gm-sum-card{--gm-accent:120,174,255;min-width:0;border-left:2px solid rgba(var(--gm-accent),.75);background:transparent}',
+                '.gm-sum-combat{--gm-accent:238,115,103}.gm-sum-skilling{--gm-accent:90,200,149}.gm-sum-assets{--gm-accent:230,181,79}',
+                '.gm-sum-toggle{display:flex;width:100%;min-height:1.375rem;box-sizing:border-box;align-items:center;gap:.1875rem;padding:.1875rem .25rem;border:0;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer}',
+                '.gm-sum-heading{display:flex;min-width:0;flex:1;align-items:baseline;gap:.1875rem;flex-wrap:wrap}',
+                '.gm-sum-label{flex:0 0 auto;color:var(--color-text-secondary,#aeb5c0);font-weight:600;white-space:nowrap}',
+                '.gm-sum-value{min-width:0;color:rgb(var(--gm-accent));font-weight:750;overflow-wrap:anywhere}',
+                '.gm-sum-today{margin-left:.22rem;font-size:.82em;font-weight:650;white-space:nowrap}',
+                '.gm-sum-today.is-positive{color:#5fce83}.gm-sum-today.is-negative{color:#ff7474}.gm-sum-today.is-neutral{color:var(--color-text-secondary,#aeb5c0)}',
+                '.gm-sum-seven{display:block;margin-top:3px;font-size:.72rem;color:var(--color-text-secondary,#aeb5c0);font-weight:400}',
+                '.gm-sum-chevron{width:.375rem;height:.375rem;margin:0 .0625rem 0 0;flex:0 0 .375rem;border-right:1.5px solid rgba(255,255,255,.65);border-bottom:1.5px solid rgba(255,255,255,.65);transform:rotate(45deg) translate(-2px,2px);transition:transform .18s ease}',
+                '[aria-expanded="true"]>.gm-sum-chevron{transform:rotate(225deg) translate(-2px,2px)}',
+                '.gm-sum-details{margin:0 .25rem 0 .5rem}',
+                '.gm-sum-stats{position:relative;display:grid;grid-template-columns:minmax(0,1fr);padding:0 0 0 .5rem}',
+                '.gm-sum-stats::before{position:absolute;top:0;bottom:.5em;left:0;width:1px;background:rgba(var(--gm-accent),.34);content:""}',
+                '.gm-sum-stat{position:relative;display:flex;min-width:0;align-items:baseline;gap:.375rem;padding:.15rem .25rem}',
+                '.gm-sum-stat::before{position:absolute;top:50%;left:-.5rem;width:.5rem;border-top:1px solid rgba(var(--gm-accent),.34);content:""}',
+                '.gm-sum-stat::after{position:absolute;top:calc(50% - 2px);left:calc(-.5rem - 2px);width:3px;height:3px;border-radius:50%;background:rgb(var(--gm-accent));content:""}',
+                '.gm-sum-stat-label{color:var(--color-text-secondary,#9da6b2);white-space:nowrap}',
+                '.gm-sum-stat-value{color:#f3f5f7;font-weight:650}',
+                '.gm-asset-groups{display:grid;padding:0 0 0 .5rem}',
+                '.gm-asset-group{position:relative}',
+                '.gm-asset-toggle{position:relative;display:flex;width:100%;align-items:center;gap:.25rem;padding:.15rem .25rem;border:0;background:transparent;color:var(--color-text-primary,#e8ebef);font:inherit;font-weight:600;text-align:left;cursor:pointer}',
+                '.gm-asset-toggle::before{position:absolute;top:50%;left:-.5rem;width:.5rem;border-top:1px solid rgba(var(--gm-accent),.34);content:""}',
+                '.gm-asset-subtotal{color:rgb(var(--gm-accent));font-weight:750}',
+                '.gm-asset-rows{margin-left:.75rem;padding-left:.5rem;border-left:1px solid rgba(var(--gm-accent),.34)}',
+                '.gm-asset-row{display:flex;gap:.375rem;padding:.15rem .25rem;color:var(--color-text-secondary,#9da6b2)}',
+                '.gm-asset-row>span:last-child{color:#f3f5f7;font-weight:650}',
                 '.coll-chip{background:rgba(255,255,255,.14);color:#fff;border:.5px solid rgba(255,255,255,.22);',
                 'border-radius:999px;padding:4px 13px;cursor:pointer;font-size:11.5px;font-weight:600}',
                 '.coll-chip:active{background:rgba(255,255,255,.26)}',
