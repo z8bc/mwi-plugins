@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         [银河奶牛]分赃出警
 // @namespace    http://tampermonkey.net/
-// @version      2.1.1
+// @version      2.1.2
 // @updateURL    https://raw.githubusercontent.com/z8bc/mwi-plugins/main/skill-ring.meta.js
 // @downloadURL  https://raw.githubusercontent.com/z8bc/mwi-plugins/main/skill-ring.user.js
 // @description  分赃（掉落/期望日入）+出警（食物剩余/消耗）+升级（战斗技能升级时间），tab 钉交战旁官方样式（交战→分赃→出警→升级），无悬浮按钮，全中文，税率4%。iPhone 17 Pro 适配。
@@ -2970,7 +2970,7 @@ function addBattlePlayerFoodButton() {
             dataHtml += '</div>';
 
             // 弹窗容器
-            let popup = document.createElement('div');
+            let popup = document.createElement('div'); popup.className='gm-outside-close'; popup.dataset.openedAt=Date.now();
             popup.style.position = 'fixed';
             popup.style.top = '50%';
             popup.style.left = '50%';
@@ -3372,7 +3372,7 @@ function addBattlePlayerLootButton() {
             dataHtml += '</div>';
 
             // 创建弹窗
-            let popup = document.createElement('div');
+            let popup = document.createElement('div'); popup.className='gm-outside-close'; popup.dataset.openedAt=Date.now();
             popup.style.position = 'fixed';
             popup.style.top = '50%';
             popup.style.left = '50%';
@@ -3509,7 +3509,7 @@ function addBattlePlayerLootButton() {
     }
     function openLevelUpPopup() {
         if (gmLevelUpPopupEl && gmLevelUpPopupEl.isConnected) { gmLevelUpRefresh(); return; }
-        let popup = document.createElement('div');
+        let popup = document.createElement('div'); popup.className='gm-outside-close'; popup.dataset.openedAt=Date.now();
         popup.style.cssText = 'position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);'
             + 'background-color:#131419;border:0.0625rem solid #98a7e9;padding:0.625rem;'
             + 'border-radius:0.625rem;z-index:10000;max-width:94%;max-height:90%;overflow:auto;';
@@ -3542,6 +3542,17 @@ function addBattlePlayerLootButton() {
         var lastTab = tabsContainer.children[tabsContainer.children.length - 1];
         tabsContainer.insertBefore(btn, lastTab.nextSibling);
     }
+
+    /* 点空白关闭：分赃/出警/升级弹窗，点弹窗外任意处关闭 */
+    document.addEventListener('click', function (e) {
+        document.querySelectorAll('.gm-outside-close').forEach(function (pop) {
+            if (Date.now() - (+pop.dataset.openedAt || 0) < 300) return;
+            if (!pop.contains(e.target)) {
+                pop.remove();
+                if (typeof gmLevelUpPopupEl !== 'undefined' && gmLevelUpPopupEl === pop) gmLevelUpPopupEl = null;
+            }
+        });
+    }, true);
 
 })();
 })();
