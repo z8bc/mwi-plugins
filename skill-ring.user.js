@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         [银河奶牛]分赃出警
 // @namespace    http://tampermonkey.net/
-// @version      2.1.0
+// @version      2.1.1
 // @updateURL    https://raw.githubusercontent.com/z8bc/mwi-plugins/main/skill-ring.meta.js
 // @downloadURL  https://raw.githubusercontent.com/z8bc/mwi-plugins/main/skill-ring.user.js
 // @description  分赃（掉落/期望日入）+出警（食物剩余/消耗）+升级（战斗技能升级时间），tab 钉交战旁官方样式（交战→分赃→出警→升级），无悬浮按钮，全中文，税率4%。iPhone 17 Pro 适配。
@@ -1572,7 +1572,7 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
         toughness:'坚韧', precision:'精准', pestilent_shot:'瘟疫射击', mana_spring:'法力泉涌',
         elusiveness:'灵巧闪避', vampirism:'吸血', spike_shell:'尖刺外壳', maim:'重创',
         silencing_shot:'沉默射击', steady_shot:'稳固射击', smoke_burst:'烟雾爆发',
-        stunning_blow:'眩晕打击', quick_aid:'急救', rejuvenate:'回春术', firestorm:'火焰风暴',
+        stunning_blow:'眩晕打击', quick_aid:'急救', rejuvenate:'群体治疗术', firestorm:'火焰风暴',
         puncture:'穿透射击', penetrating_shot:'贯穿射击', penetrating_strike:'贯穿打击',
         berserk:'狂暴', rain_of_arrows:'箭雨', elemental_affinity:'元素亲和',
         toxic_pollen:'剧毒花粉', provoke:'挑衅', frenzy:'狂乱', frost_surge:'冰霜涌动',
